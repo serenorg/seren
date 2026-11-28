@@ -3191,6 +3191,76 @@ pub struct OrganizationAnalyticsVisitsParams {
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct AdminSellerAnalyticsProductsParams {
+    /// The organization that sells the products.
+    pub organization_id: Uuid,
+    /// True includes Seren's own accounts.
+    #[serde(default)]
+    pub include_internal: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AdminSellerAnalyticsParams {
+    pub organization_id: Uuid,
+    #[serde(default)]
+    pub start: Option<String>,
+    #[serde(default)]
+    pub end: Option<String>,
+    #[serde(default)]
+    pub timezone: Option<String>,
+    #[serde(default)]
+    pub product: Option<String>,
+    #[serde(default)]
+    pub release: Option<i64>,
+    #[serde(default)]
+    pub by_release: Option<bool>,
+    /// True includes Seren's own accounts.
+    #[serde(default)]
+    pub include_internal: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AdminSellerAnalyticsVisitsParams {
+    pub organization_id: Uuid,
+    #[serde(default)]
+    pub start: Option<String>,
+    #[serde(default)]
+    pub end: Option<String>,
+    #[serde(default)]
+    pub timezone: Option<String>,
+    #[serde(default)]
+    pub product: Option<String>,
+    #[serde(default)]
+    pub source: Option<seren::VisitSource>,
+    /// True includes Seren's own accounts.
+    #[serde(default)]
+    pub include_internal: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AdminGrowthSellersParams {
+    /// First included UTC day, YYYY-MM-DD.
+    #[serde(default)]
+    pub start: Option<String>,
+    /// Exclusive end UTC day, YYYY-MM-DD.
+    #[serde(default)]
+    pub end: Option<String>,
+    /// True includes Seren's own accounts.
+    #[serde(default)]
+    pub include_internal: Option<bool>,
+    /// Maximum number of sellers to return.
+    #[serde(default)]
+    pub limit: Option<i64>,
+    /// Number of sellers to skip.
+    #[serde(default)]
+    pub offset: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct OwnerTemplateModelParams {
     /// The Owner organization that publishes the Employee.
     pub organization_id: Uuid,
@@ -8809,6 +8879,21 @@ fn validate_slug(slug: &str, field: &str) -> Result<(), McpError> {
         ));
     }
     Ok(())
+}
+
+fn admin_analytics_url(base: &str, route: &str, query: &[(&str, Option<String>)]) -> String {
+    let mut url = format!("{}{route}", base.trim_end_matches('/'));
+    let mut separator = '?';
+    for (name, value) in query {
+        if let Some(value) = value {
+            url.push(separator);
+            url.push_str(name);
+            url.push('=');
+            url.push_str(&urlencoding::encode(value));
+            separator = '&';
+        }
+    }
+    url
 }
 
 fn validate_sql_query(query: &str) -> Result<(), McpError> {
@@ -19084,6 +19169,168 @@ API endpoint: {endpoint}",
             .await?
             .into_inner();
         Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "Platform admins only: list what an organization sells on Seren: its Employees, add-ons and data publishers, each with the product key the analytics tools take, and the organization's default day time zone. Requires the organization's Owner or Admin.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_admin_seller_analytics_products(
+        &self,
+        Parameters(params): Parameters<AdminSellerAnalyticsProductsParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        let url = admin_analytics_url(
+            &self.api_base_url,
+            &format!(
+                "/admin/organizations/{}/analytics/products",
+                params.organization_id
+            ),
+            &[(
+                "include_internal",
+                params.include_internal.map(|value| value.to_string()),
+            )],
+        );
+        let result = self
+            .execute_api_json::<()>(&extensions, reqwest::Method::GET, url, None)
+            .await?;
+        Ok(CallToolResult::success(vec![json_content(&result)?]))
+    }
+
+    #[tool(
+        description = "Platform admins only: read an organization's money by day and product. Amounts are decimal strings in millionths of a US dollar. Sales is what customers were billed for the seller's work. Proceeds is what the seller receives after Seren's share and any other seller's share. Running cost is an Employee's model and compute cost billed to the customer at cost; it is not a sale and not the seller's cost. Profit is proceeds minus the two costs Seren can see: model use on the seller's own keys and referral rewards the seller funds. Days are in the given time zone, the end day is exclusive and a range is 1 to 366 days. Requires the organization's Owner or Admin.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_admin_seller_analytics_statement(
+        &self,
+        Parameters(params): Parameters<AdminSellerAnalyticsParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        let url = admin_analytics_url(
+            &self.api_base_url,
+            &format!(
+                "/admin/organizations/{}/analytics/statement",
+                params.organization_id
+            ),
+            &[
+                ("start", params.start),
+                ("end", params.end),
+                ("timezone", params.timezone),
+                ("product", params.product),
+                ("release", params.release.map(|value| value.to_string())),
+                (
+                    "by_release",
+                    params.by_release.map(|value| value.to_string()),
+                ),
+                (
+                    "include_internal",
+                    params.include_internal.map(|value| value.to_string()),
+                ),
+            ],
+        );
+        let result = self
+            .execute_api_json::<()>(&extensions, reqwest::Method::GET, url, None)
+            .await?;
+        Ok(CallToolResult::success(vec![json_content(&result)?]))
+    }
+
+    #[tool(
+        description = "Platform admins only: read an organization's customer and usage counts by day and product: new hires, fires, current, active and paying customers, requests, finished tasks, failed runs and the share of hires still hired after 7 and 30 days. Counts only; no customer is ever named. Work started by a timer is a request and does not make a customer active. A null value means the number is not available yet, never zero. Requires the organization's Owner or Admin.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_admin_seller_analytics_customers(
+        &self,
+        Parameters(params): Parameters<AdminSellerAnalyticsParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        let url = admin_analytics_url(
+            &self.api_base_url,
+            &format!(
+                "/admin/organizations/{}/analytics/customers",
+                params.organization_id
+            ),
+            &[
+                ("start", params.start),
+                ("end", params.end),
+                ("timezone", params.timezone),
+                ("product", params.product),
+                ("release", params.release.map(|value| value.to_string())),
+                (
+                    "by_release",
+                    params.by_release.map(|value| value.to_string()),
+                ),
+                (
+                    "include_internal",
+                    params.include_internal.map(|value| value.to_string()),
+                ),
+            ],
+        );
+        let result = self
+            .execute_api_json::<()>(&extensions, reqwest::Method::GET, url, None)
+            .await?;
+        Ok(CallToolResult::success(vec![json_content(&result)?]))
+    }
+
+    #[tool(
+        description = "Platform admins only: read how visitors became customers of an organization's Employees, by day and source: cards shown, page views, hire clicks, hires and the hire rate. Sources are browse, search, website, campaign, referral, mcp and direct. A website or campaign appears by name only at five unique visitors, and shows its hires and sales only at five hires. A null value means the number is not available, never zero. Requires the organization's Owner or Admin.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_admin_seller_analytics_visits(
+        &self,
+        Parameters(params): Parameters<AdminSellerAnalyticsVisitsParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        let url = admin_analytics_url(
+            &self.api_base_url,
+            &format!(
+                "/admin/organizations/{}/analytics/visits",
+                params.organization_id
+            ),
+            &[
+                ("start", params.start),
+                ("end", params.end),
+                ("timezone", params.timezone),
+                ("product", params.product),
+                ("source", params.source.map(|value| value.to_string())),
+                (
+                    "include_internal",
+                    params.include_internal.map(|value| value.to_string()),
+                ),
+            ],
+        );
+        let result = self
+            .execute_api_json::<()>(&extensions, reqwest::Method::GET, url, None)
+            .await?;
+        Ok(CallToolResult::success(vec![json_content(&result)?]))
+    }
+
+    #[tool(
+        description = "Platform admins only: read the seller ranking by sales, with proceeds, paying customers, visitors, hires and the hire rate. Days are UTC and the end day is exclusive.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_admin_growth_sellers(
+        &self,
+        Parameters(params): Parameters<AdminGrowthSellersParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        let url = admin_analytics_url(
+            &self.api_base_url,
+            "/admin/growth/sellers",
+            &[
+                ("start", params.start),
+                ("end", params.end),
+                (
+                    "include_internal",
+                    params.include_internal.map(|value| value.to_string()),
+                ),
+                ("limit", params.limit.map(|value| value.to_string())),
+                ("offset", params.offset.map(|value| value.to_string())),
+            ],
+        );
+        let result = self
+            .execute_api_json::<()>(&extensions, reqwest::Method::GET, url, None)
+            .await?;
+        Ok(CallToolResult::success(vec![json_content(&result)?]))
     }
 
     #[tool(
@@ -30838,6 +31085,11 @@ pub(crate) mod tests {
             ("get_organization_analytics_statement", true),
             ("get_organization_analytics_customers", true),
             ("get_organization_analytics_visits", true),
+            ("get_admin_seller_analytics_products", true),
+            ("get_admin_seller_analytics_statement", true),
+            ("get_admin_seller_analytics_customers", true),
+            ("get_admin_seller_analytics_visits", true),
+            ("get_admin_growth_sellers", true),
             ("list_seren_agent_addons", true),
             ("update_seren_agent_addon_listing", false),
             ("set_seren_agent_addon_price", false),
