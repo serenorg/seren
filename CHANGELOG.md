@@ -2,6 +2,18 @@
 
 Changes to Seren are documented in this file.
 
+## [0.18.0] - 2026-11-28
+
+### Added
+
+- CLI seller analytics commands report products, statements, customers, and visits, with report filters and CSV export. Platform admins can inspect seller reports and the growth sellers report through `seren admin`.
+- MCP tools expose seller and platform-admin analytics reports, including statements, customers, visits, products, and growth sellers.
+- `seren auth login` offers to install official Seren skills for supported coding agents. MCP clients can discover and read the official skills through resources and prompts.
+
+### Fixed
+
+- The Rust SDK preserves unavailable customer retention values as `None` instead of losing the distinction between unavailable and zero retention.
+
 ## [0.17.0] - 2026-11-28
 
 ### Changed
