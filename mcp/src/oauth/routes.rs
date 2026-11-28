@@ -1988,6 +1988,7 @@ mod tests {
                 .mount(&upstream)
                 .await;
             let response = seren::Client::new(&upstream.uri())
+                .unwrap()
                 .get_current_user()
                 .await
                 .expect("the complete upstream user fixture must decode")
@@ -2008,6 +2009,7 @@ mod tests {
             .mount(&upstream)
             .await;
         let error = seren::Client::new(&upstream.uri())
+            .unwrap()
             .get_current_user()
             .await
             .expect_err("a user fixture missing email_verified must not decode");
@@ -2086,10 +2088,13 @@ mod tests {
             .mount(&upstream)
             .await;
 
-        let jwt_signer = Arc::new(crate::oauth::jwt::McpJwtSigner::new(
-            b"test-secret-key-at-least-32-bytes!!",
-            &server_host,
-        ));
+        let jwt_signer = Arc::new(
+            crate::oauth::jwt::McpJwtSigner::new(
+                b"test-secret-key-at-least-32-bytes!!",
+                &server_host,
+            )
+            .unwrap(),
+        );
         let state = Arc::new(OAuthState {
             store: store.clone(),
             http: reqwest::Client::new(),
