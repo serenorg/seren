@@ -40428,6 +40428,56 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn admin_seller_statement_tool_reads_the_admin_address() {
+        use wiremock::matchers::{header, method, path, query_param};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let organization_id = Uuid::new_v4();
+        let proxy = MockServer::start().await;
+        let response = serde_json::json!({"data": {"rows": [], "state": "available"}});
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/admin/organizations/{organization_id}/analytics/statement"
+            )))
+            .and(header("authorization", "Bearer test-key"))
+            .and(query_param("start", "2026-11-01"))
+            .and(query_param("end", "2026-11-20"))
+            .and(query_param("timezone", "America/New_York"))
+            .and(query_param("product", "managed_agent:example-employee"))
+            .and(query_param("release", "7"))
+            .and(query_param("by_release", "true"))
+            .and(query_param("include_internal", "true"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&response))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+
+        let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+        let result = server
+            .get_admin_seller_analytics_statement(
+                Parameters(
+                    serde_json::from_value(serde_json::json!({
+                        "organization_id": organization_id,
+                        "start": "2026-11-01",
+                        "end": "2026-11-20",
+                        "timezone": "America/New_York",
+                        "product": "managed_agent:example-employee",
+                        "release": 7,
+                        "by_release": true,
+                        "include_internal": true
+                    }))
+                    .unwrap(),
+                ),
+                extensions_with_headers(&[]),
+            )
+            .await
+            .expect("the statement is read through the admin address");
+        assert!(!result.is_error.unwrap_or(false));
+        assert_eq!(template_catalog_result_json(result), response);
+        proxy.verify().await;
+    }
+
+    #[tokio::test]
     async fn analytics_statement_tool_sends_each_filter_under_its_own_name() {
         use wiremock::matchers::{method, path, query_param};
         use wiremock::{Mock, MockServer, ResponseTemplate};
