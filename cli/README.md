@@ -977,6 +977,26 @@ seren billing issue-invoice <invoice-id>
 seren billing health
 ```
 
+### Analytics
+
+Read reports for your organization as its Owner or Admin. Pass `--organization-id`
+on any action, or save a default with `seren set-context set --org-id <id>`.
+Reports support `--start`, `--end` (exclusive), `--timezone` and `--product`.
+Statement and customer reports also support `--release` and `--by-release`;
+visits support `--source` (browse, search, website, campaign, referral, mcp or direct).
+
+```bash
+seren analytics products --organization-id <id>
+seren analytics statement --start 2026-11-01 --end 2026-11-08 --timezone America/New_York -o json
+seren analytics customers --product managed_agent:example --release 3 --by-release
+seren analytics visits --source search
+seren analytics statement --csv > statement.csv
+```
+
+The default output is a table; `-o json` prints the API response. `--csv` on
+statement, customers or visits writes the downloaded CSV unchanged and overrides
+`--format`.
+
 ### Operations
 
 ```bash

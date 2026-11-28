@@ -199,6 +199,11 @@ enum Commands {
         #[command(subcommand)]
         action: VpcAction,
     },
+    /// Read seller reports for an organization
+    Analytics {
+        #[command(subcommand)]
+        action: commands::analytics::AnalyticsAction,
+    },
     /// Manage billing and invoices
     Billing {
         #[command(subcommand)]
@@ -7212,6 +7217,7 @@ async fn main() -> anyhow::Result<()> {
                 yes,
             } => commands::env::init(project_id, branch_id, &env, &key, pooled, yes, &ctx).await?,
         },
+        Commands::Analytics { action } => commands::analytics::run(action, &ctx).await?,
         Commands::Billing { action } => match action {
             BillingAction::GenerateInvoices { year, month } => {
                 commands::billing::generate_invoices(year, month, &ctx).await?
