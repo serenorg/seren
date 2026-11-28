@@ -51283,7 +51283,9 @@
           "requests_by_kind",
           "tasks_done",
           "failed_runs",
-          "cohort_hires"
+          "cohort_hires",
+          "still_hired_7d",
+          "still_hired_30d"
         ],
         "properties": {
           "active_customers_1d": {

@@ -40127,6 +40127,91 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn analytics_customers_preserves_null_and_decimal_retention() {
+        use wiremock::matchers::{method, path, query_param};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        for by_release in [true, false] {
+            for retention in [
+                [serde_json::Value::Null, serde_json::Value::Null],
+                [serde_json::json!("0"), serde_json::json!("0.375")],
+                [serde_json::json!("0.125"), serde_json::Value::Null],
+                [serde_json::Value::Null, serde_json::json!("1")],
+            ] {
+                let organization_id = Uuid::new_v4();
+                let proxy = MockServer::start().await;
+                let rows: Vec<_> = (25..28).map(|day| serde_json::json!({
+                    "day": format!("2026-11-{day}"),
+                    "product": {"key": "managed_agent:example-employee", "kind": "managed_agent",
+                        "id": "example-employee", "name": "Example Employee"},
+                    "new_hires": 0, "fires": 0, "current_customers": 2,
+                    "active_customers_1d": 0, "active_customers_7d": 1, "active_customers_30d": 2,
+                    "paying_customers_1d": 0, "paying_customers_7d": 1, "paying_customers_30d": 2,
+                    "requests": 3, "requests_by_kind": [{"run_kind": "chat", "requests": 3}],
+                    "tasks_done": 2, "failed_runs": 1,
+                    "cohort_hires": if retention.iter().all(serde_json::Value::is_null) { 0 } else { 8 },
+                    "still_hired_7d": retention[0], "still_hired_30d": retention[1]
+                })).collect();
+                let releases: Vec<_> = if by_release {
+                    rows.iter()
+                        .map(|row| {
+                            serde_json::json!({
+                                "day": row["day"], "product": row["product"], "release": 7,
+                                "new_hires": 0, "requests": 3, "tasks_done": 2, "failed_runs": 1
+                            })
+                        })
+                        .collect()
+                } else {
+                    vec![]
+                };
+                let response = serde_json::json!({"data": {
+                    "organization_id": organization_id, "timezone": "America/New_York",
+                    "start": "2026-11-25", "end": "2026-11-28", "state": "available", "reasons": [],
+                    "managed_agents": rows, "releases": releases, "addons": [], "publishers": []
+                }});
+                Mock::given(method("GET"))
+                    .and(path(format!(
+                        "/organizations/{organization_id}/analytics/customers"
+                    )))
+                    .and(query_param("start", "2026-11-25"))
+                    .and(query_param("end", "2026-11-28"))
+                    .and(query_param("timezone", "America/New_York"))
+                    .and(query_param("product", "managed_agent:example-employee"))
+                    .and(query_param("release", "7"))
+                    .and(query_param("by_release", by_release.to_string()))
+                    .respond_with(ResponseTemplate::new(200).set_body_json(&response))
+                    .expect(1)
+                    .mount(&proxy)
+                    .await;
+                let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+                let result = server
+                    .get_organization_analytics_customers(
+                        Parameters(OrganizationAnalyticsParams {
+                            organization_id,
+                            start: Some("2026-11-25".into()),
+                            end: Some("2026-11-28".into()),
+                            timezone: Some("America/New_York".into()),
+                            product: Some("managed_agent:example-employee".into()),
+                            release: Some(7),
+                            by_release: Some(by_release),
+                        }),
+                        Extensions::default(),
+                    )
+                    .await
+                    .unwrap();
+                assert!(!result.is_error.unwrap_or(false));
+                let output = template_catalog_result_json(result);
+                for row in output["data"]["managed_agents"].as_array().unwrap() {
+                    assert_eq!(row.get("still_hired_7d"), Some(&retention[0]));
+                    assert_eq!(row.get("still_hired_30d"), Some(&retention[1]));
+                }
+                assert_eq!(output, response, "by_release={by_release}");
+                proxy.verify().await;
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn analytics_statement_tool_sends_each_filter_under_its_own_name() {
         use wiremock::matchers::{method, path, query_param};
         use wiremock::{Mock, MockServer, ResponseTemplate};
