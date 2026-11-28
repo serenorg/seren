@@ -3169,6 +3169,28 @@ pub struct OrganizationAnalyticsParams {
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct OrganizationAnalyticsVisitsParams {
+    /// The organization that sells the Employees.
+    pub organization_id: Uuid,
+    /// First included day, YYYY-MM-DD. Defaults to 30 days before today.
+    #[serde(default)]
+    pub start: Option<String>,
+    /// Exclusive end day, YYYY-MM-DD. Defaults to tomorrow, so today is included.
+    #[serde(default)]
+    pub end: Option<String>,
+    /// IANA time zone name. Defaults to the organization's own.
+    #[serde(default)]
+    pub timezone: Option<String>,
+    /// One Employee product key from list_organization_analytics_products.
+    #[serde(default)]
+    pub product: Option<String>,
+    /// Filter visits by their source.
+    #[serde(default)]
+    pub source: Option<seren::VisitSource>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct OwnerTemplateModelParams {
     /// The Owner organization that publishes the Employee.
     pub organization_id: Uuid,
@@ -19039,6 +19061,32 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
+        description = "Read how visitors became customers of an organization's Employees, by day and source: cards shown, page views, hire clicks, hires and the hire rate. Sources are browse, search, website, campaign, referral, mcp and direct. A website or campaign appears by name only at five unique visitors, and shows its hires and sales only at five hires. A null value means the number is not available, never zero. Requires the organization's Owner or Admin.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_organization_analytics_visits(
+        &self,
+        Parameters(params): Parameters<OrganizationAnalyticsVisitsParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .get_seller_analytics_visits(
+                &params.organization_id,
+                params.end.as_deref(),
+                params.product.as_deref(),
+                params.source,
+                params.start.as_deref(),
+                params.timezone.as_deref(),
+            )
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
         description = "List the organization's published add-ons with each one's price in US cents, buyers who were not refunded, and the organization's earnings from their sales in USD atomic units (1,000,000 = $1), plus the listing words buyers read. Requires a built-in Owner or Admin of the publishing organization using an unrestricted direct credential.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -30789,6 +30837,7 @@ pub(crate) mod tests {
             ("list_organization_analytics_products", true),
             ("get_organization_analytics_statement", true),
             ("get_organization_analytics_customers", true),
+            ("get_organization_analytics_visits", true),
             ("list_seren_agent_addons", true),
             ("update_seren_agent_addon_listing", false),
             ("set_seren_agent_addon_price", false),

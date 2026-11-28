@@ -18,6 +18,17 @@ Seren MCP is the agent-facing control plane for Seren. Once connected, an assist
 | Object storage | List Seren Storage buckets, upload base64 payloads, create presigned uploads, list and download objects, delete by object ID or key, and manage agent grants |
 | Payments | Use prepaid balance flows for publisher access, request wallet transfers, or use local x402 wallet signing when running a local MCP server |
 
+## Seller analytics
+
+These read-only tools require the selling organization's Owner or Admin.
+
+| Tool | Report |
+|------|--------|
+| `list_organization_analytics_products` | Products and the default day time zone |
+| `get_organization_analytics_statement` | Money by day and product |
+| `get_organization_analytics_customers` | Customer and usage counts by day and product |
+| `get_organization_analytics_visits` | Employee visits, hire funnel and sources; unavailable numbers are null, never zero |
+
 ## Publisher caller identity
 
 Publisher owners can set `forward_caller_identity: true` on `create_publisher` or `update_publisher` to share stable, opaque organization and user identifiers with their upstream in `X-Seren-Caller-Organization-Id` and `X-Seren-Caller-User-Id`. The setting defaults to off. Omit it from an update to retain the current setting, or send `false` to disable it.
