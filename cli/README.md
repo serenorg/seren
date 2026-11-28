@@ -997,6 +997,25 @@ The default output is a table; `-o json` prints the API response. `--csv` on
 statement, customers or visits writes the downloaded CSV unchanged and overrides
 `--format`.
 
+### Admin analytics
+
+Platform admins only. Use unrestricted credentials. `products`, `statement`,
+`customers` and `visits` require `--organization-id` and accept
+`--include-internal` to count Seren’s own accounts. Reports use the same filters
+and output options as `seren analytics`, including `--csv` for statement,
+customers and visits.
+
+```bash
+seren admin analytics products --organization-id <id>
+seren admin analytics statement --organization-id <id> --include-internal -o json
+seren admin analytics customers --organization-id <id> --by-release
+seren admin analytics visits --organization-id <id> --source search --csv
+seren admin analytics sellers --start 2026-11-01 --end 2026-11-08 --limit 100 --offset 0
+```
+
+`sellers` uses UTC days and accepts `--start`, `--end`, `--include-internal`,
+`--limit` and `--offset`.
+
 ### Operations
 
 ```bash
