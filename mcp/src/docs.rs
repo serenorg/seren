@@ -15,6 +15,7 @@ fn generate_docs_html() -> String {
 
     // Group tools by category (maintain order)
     let categories = [
+        "Account",
         "Projects",
         "Branches",
         "Databases",

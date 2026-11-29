@@ -133,6 +133,7 @@ fn extract_fn_name(line: &str) -> Option<String> {
 
 fn categorize_tool(name: &str) -> &'static str {
     match name {
+        "get_seren_link_status" => "Account",
         n if n.contains("project") => "Projects",
         n if n.contains("branch") && !n.contains("default") => "Branches",
         "set_default_branch" => "Branches",
