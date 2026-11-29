@@ -3484,6 +3484,9 @@ pub struct UpdateWalletReloadSettingsParams {
 #[serde(deny_unknown_fields)]
 pub struct ConsumeUserOAuthConnectionResultParams {
     pub state: String,
+    /// Provider slug from start_user_oauth_connection, used for restricted-key recovery guidance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_slug: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -7020,6 +7023,32 @@ fn client_contract_mismatch_error(
             "request_id": request_id,
         })),
     )
+}
+
+/// Add recovery guidance only to Core's restricted-key management-route refusal.
+fn oauth_connection_error(mut error: McpError, provider_slug: Option<&str>) -> McpError {
+    let Some(data) = error.data.as_ref() else {
+        return error;
+    };
+    if data["status"] != 403 {
+        return error;
+    }
+    let body = data["body"]
+        .as_str()
+        .and_then(|body| serde_json::from_str::<serde_json::Value>(body).ok());
+    if body.as_ref().and_then(|body| body["message"].as_str())
+        != Some("Forbidden: Restricted API key is not permitted for this management route.")
+    {
+        return error;
+    }
+    let provider = provider_slug
+        .map(str::trim)
+        .filter(|slug| !slug.is_empty())
+        .unwrap_or("<provider_slug>");
+    error.message = format!(
+        "This session's Seren API key is restricted and cannot start an account connection or read its consent result. Ask the user to run `seren oauth connect {provider}` in a terminal where the CLI is signed in through the browser (`seren auth login`), then call `list_user_oauth_connections` to pick up the new connection."
+    ).into();
+    error
 }
 
 /// Convert a seren SDK error to an MCP error.
@@ -11001,7 +11030,7 @@ impl SerenMcpServer {
     }
 
     #[tool(
-        description = "Start a user OAuth connection and return the provider consent URL for the user to open. This does not grant consent or expose tokens. redirect_uri must be allowed by the Seren deployment.",
+        description = "Start a user OAuth connection and return the provider consent URL for the user to open. This does not grant consent or expose tokens. redirect_uri must be allowed by the Seren deployment. Restricted Seren keys cannot start connections; use seren oauth connect <provider_slug> from a CLI signed in through the browser with seren auth login, then list_user_oauth_connections.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -11029,7 +11058,8 @@ impl SerenMcpServer {
                 Some("application/json"),
             )
             .into_mcp_result()
-            .await?
+            .await
+            .map_err(|error| oauth_connection_error(error, Some(provider_slug)))?
             .into_inner();
         let value = serde_json::to_value(authorization)
             .map_err(|error| McpError::internal_error(error.to_string(), None))?;
@@ -11041,7 +11071,7 @@ impl SerenMcpServer {
                 "state": data["state"],
                 "redirect_uri": params.redirect_uri.trim(),
                 "requires_human_consent": true,
-                "next_step": "The user must open authorization_url. After callback, call consume_user_oauth_connection_result with state to obtain the exact connection_id."
+                "next_step": "The user must open authorization_url. After callback, call consume_user_oauth_connection_result with state and provider_slug to obtain the exact connection_id."
             }),
         )?]))
     }
@@ -20005,7 +20035,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Consume the exact OAuth connection result for the consent attempt started by this user. Supply state from start_user_oauth_connection. The result is readable once within 10 minutes of callback.",
+        description = "Consume the exact OAuth connection result for the consent attempt started by this user. Supply state from start_user_oauth_connection. The result is readable once within 10 minutes of callback. Restricted Seren keys cannot read consent results; supply provider_slug for recovery guidance and use seren oauth connect <provider_slug> from a CLI signed in through the browser with seren auth login, then list_user_oauth_connections.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -20022,7 +20052,8 @@ API endpoint: {endpoint}",
         let response = api_client
             .get_connection_result(&params.state)
             .into_mcp_result()
-            .await?
+            .await
+            .map_err(|error| oauth_connection_error(error, params.provider_slug.as_deref()))?
             .into_inner();
         Ok(CallToolResult::success(vec![json_content(&response)?]))
     }
@@ -28556,6 +28587,166 @@ pub(crate) mod tests {
                 .is_none()
         );
         assert!(!error.message.contains("unrouted"));
+    }
+
+    #[tokio::test]
+    async fn oauth_restricted_key_refusals_give_cli_guidance() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        for (consume, provider) in [
+            (false, None),
+            (true, None),
+            (true, Some("posthog")),
+            (true, Some("  ")),
+        ] {
+            let core = MockServer::start().await;
+            let body = serde_json::json!({
+                "error": "Forbidden",
+                "message": "Forbidden: Restricted API key is not permitted for this management route."
+            });
+            Mock::given(method("GET"))
+                .and(path(if consume {
+                    "/oauth/results/test-state"
+                } else {
+                    "/oauth/posthog/authorize"
+                }))
+                .respond_with(
+                    ResponseTemplate::new(403)
+                        .insert_header("x-request-id", "oauth-refusal-440")
+                        .set_body_json(&body),
+                )
+                .expect(1)
+                .mount(&core)
+                .await;
+            let server = SerenMcpServer::new("test-key", &core.uri()).unwrap();
+            let result = if consume {
+                server
+                    .consume_user_oauth_connection_result(
+                        Parameters(
+                            serde_json::from_value(serde_json::json!({"state": "test-state", "provider_slug": provider}))
+                                .unwrap(),
+                        ),
+                        Extensions::new(),
+                    )
+                    .await
+            } else {
+                server
+                    .start_user_oauth_connection(
+                        Parameters(StartUserOAuthConnectionParams {
+                            provider_slug: "posthog".into(),
+                            redirect_uri: "https://example.com/callback".into(),
+                        }),
+                        Extensions::new(),
+                    )
+                    .await
+            };
+            let error = result.unwrap_err();
+            assert!(error.message.contains("seren oauth connect"), "{error:?}");
+            if !consume || provider == Some("posthog") {
+                assert!(error.message.contains("seren oauth connect posthog"));
+            } else {
+                assert!(
+                    error
+                        .message
+                        .contains("seren oauth connect <provider_slug>")
+                );
+            }
+            assert!(error.message.contains("seren auth login"));
+            assert!(error.message.contains("browser"));
+            assert!(error.message.contains("list_user_oauth_connections"));
+            let data = error.data.unwrap();
+            assert_eq!(data["request_id"], "oauth-refusal-440");
+            assert_eq!(data["status"], 403);
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(data["body"].as_str().unwrap()).unwrap(),
+                body
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn oauth_unrelated_refusals_pass_through_unchanged() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        for consume in [false, true] {
+            for (status, message) in [
+                (403, "Forbidden: a different refusal"),
+                (400, "Redirect URI is not allowed"),
+                (404, "Unknown provider"),
+                (
+                    400,
+                    "Forbidden: Restricted API key is not permitted for this management route.",
+                ),
+                (
+                    403,
+                    "Forbidden: Restricted API key is not permitted for this management route. Additional reason",
+                ),
+            ] {
+                let core = MockServer::start().await;
+                let body = serde_json::json!({"error": "Forbidden", "message": message});
+                let route = if consume {
+                    "/oauth/results/test-state"
+                } else {
+                    "/oauth/posthog/authorize"
+                };
+                Mock::given(method("GET"))
+                    .and(path(route))
+                    .respond_with(
+                        ResponseTemplate::new(status)
+                            .insert_header("x-request-id", "unchanged-refusal")
+                            .set_body_json(body),
+                    )
+                    .mount(&core)
+                    .await;
+                let server = SerenMcpServer::new("test-key", &core.uri()).unwrap();
+                let api = server.api_client(&Extensions::new()).unwrap();
+                let expected = if consume {
+                    seren_error_to_mcp_error(
+                        api.get_connection_result("test-state").await.unwrap_err(),
+                    )
+                    .await
+                } else {
+                    seren_error_to_mcp_error(
+                        api.initiate_oauth(
+                            "posthog",
+                            "https://example.com/callback",
+                            Some("application/json"),
+                        )
+                        .await
+                        .unwrap_err(),
+                    )
+                    .await
+                };
+                let result = if consume {
+                    server
+                        .consume_user_oauth_connection_result(
+                            Parameters(
+                                serde_json::from_value(serde_json::json!({"state": "test-state"}))
+                                    .unwrap(),
+                            ),
+                            Extensions::new(),
+                        )
+                        .await
+                } else {
+                    server
+                        .start_user_oauth_connection(
+                            Parameters(StartUserOAuthConnectionParams {
+                                provider_slug: "posthog".into(),
+                                redirect_uri: "https://example.com/callback".into(),
+                            }),
+                            Extensions::new(),
+                        )
+                        .await
+                };
+                assert_eq!(
+                    result.unwrap_err(),
+                    expected,
+                    "consume={consume}, status={status}"
+                );
+            }
+        }
     }
 
     #[tokio::test]
