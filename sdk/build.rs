@@ -2027,6 +2027,50 @@ fn validate_query_result_cell_schema(spec: &serde_json::Value) -> anyhow::Result
     Ok(())
 }
 
+/// Preserve explicit unavailable retention values when SDK replies become JSON again.
+/// These optional API fields must serialize as null, rather than disappearing.
+fn preserve_customer_retention_nulls(syntax: &mut syn::File) {
+    use syn::visit_mut::VisitMut;
+
+    struct RetentionNulls;
+
+    impl VisitMut for RetentionNulls {
+        fn visit_item_struct_mut(&mut self, item: &mut syn::ItemStruct) {
+            if item.ident == "SellerManagedAgentCustomers" {
+                for field in &mut item.fields {
+                    if field
+                        .ident
+                        .as_ref()
+                        .is_some_and(|name| name == "still_hired_7d" || name == "still_hired_30d")
+                    {
+                        field.attrs.retain_mut(|attr| {
+                            if !attr.path().is_ident("serde") {
+                                return true;
+                            }
+                            let Ok(mut options) = attr.parse_args_with(
+                                syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+                            ) else {
+                                return true;
+                            };
+                            options = options.into_iter().filter(|option| {
+                                !option.path().is_ident("skip_serializing_if")
+                            }).collect();
+                            if options.is_empty() {
+                                return false;
+                            }
+                            *attr = syn::parse_quote!(#[serde(#options)]);
+                            true
+                        });
+                    }
+                }
+            }
+            syn::visit_mut::visit_item_struct_mut(self, item);
+        }
+    }
+
+    RetentionNulls.visit_file_mut(syntax);
+}
+
 /// Normalize generated UTC timestamps before layout can split their type paths.
 fn normalize_datetime_types(syntax: &mut syn::File) {
     use syn::visit_mut::VisitMut;
@@ -2367,6 +2411,7 @@ fn main() -> anyhow::Result<()> {
 
     let mut syntax: syn::File = syn::parse2(tokens)?;
     normalize_datetime_types(&mut syntax);
+    preserve_customer_retention_nulls(&mut syntax);
     guard_publisher_value_response(&mut syntax);
     let open_enums = open_marked_reply_enums(&mut syntax);
     open_reply_unions(&mut syntax);

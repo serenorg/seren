@@ -334,6 +334,7 @@ Use `list_saved_payment_methods`, `start_saved_payment_method_setup`, `add_saved
 
 Hosted MCP exposes account profile and avatar operations without exposing password or OAuth token-grant material as tool arguments.
 
+- `get_seren_link_status` reads your Seren Link state (`none`, `off`, `unreachable` or `reachable`) and returns the installation page, https://serendb.com/seren-link. Seren Link lets your Employees reach websites through your own browser.
 - `get_current_user` reads the authenticated user's profile
 - `update_current_user_profile` updates the display name or avatar URL, accepts an empty `avatar_url` to clear it, and requires a user session
 - `list_current_user_organization_memberships` lists active memberships with the user's role; organization-bound API keys return only their organization

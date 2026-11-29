@@ -1196,6 +1196,10 @@ pub struct EstimateQueryCostParams {
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct GetUserPrepaidBalanceParams {}
 
+/// Parameters for reading the authenticated user's Seren Link status
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct GetSerenLinkStatusParams {}
+
 /// Parameters for creating a prepaid deposit for the authenticated user
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct CreatePrepaidDepositParams {
@@ -13825,6 +13829,24 @@ impl SerenMcpServer {
             .await?
             .into_inner();
         Ok(CallToolResult::success(vec![json_content(&balance)?]))
+    }
+
+    #[tool(
+        description = "Get the status of your Seren Link browser extension and the page where you can add it. Seren Link lets your Employees reach websites through your own browser.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_seren_link_status(
+        &self,
+        Parameters(_params): Parameters<GetSerenLinkStatusParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        let api_client = self.api_client(&extensions)?;
+        let status = api_client
+            .get_seren_link_status()
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&status)?]))
     }
 
     #[tool(
