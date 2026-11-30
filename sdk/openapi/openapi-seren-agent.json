@@ -31166,7 +31166,8 @@
         "type": "string",
         "enum": [
           "mail_connection_revoked",
-          "execution_recovery"
+          "execution_recovery",
+          "script_failure_limit"
         ]
       },
       "ManagedAgentPrivateOutputPolicy": {
