@@ -1087,7 +1087,7 @@ impl ServerHandler for ManagedAgentMcpServer {
         let server_info =
             rmcp::model::Implementation::new(crate::MCP_SERVER_NAME, env!("CARGO_PKG_VERSION"))
                 .with_title("Seren Employee")
-                .with_website_url("https://serendb.com");
+                .with_website_url(crate::SEREN_WEBSITE_URL);
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(server_info)
             .with_instructions(
