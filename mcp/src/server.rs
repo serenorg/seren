@@ -25346,16 +25346,14 @@ pub(crate) mod tests {
                 "{name}"
             );
             let revocation = &schema["properties"]["revocation_auth"];
-            let modes = if name == "update_org_oauth_provider" {
-                revocation["anyOf"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .find_map(|branch| branch.get("enum"))
-                    .unwrap()
-            } else {
-                &revocation["enum"]
-            };
+            let modes = revocation["anyOf"]
+                .as_array()
+                .unwrap_or_else(|| {
+                    panic!("{name}: expected nullable revocation schema: {revocation}")
+                })
+                .iter()
+                .find_map(|branch| branch.get("enum"))
+                .unwrap_or_else(|| panic!("{name}: missing revocation enum: {revocation}"));
             assert_eq!(
                 modes,
                 &serde_json::json!(["form_token", "form_token_client_auth", "bearer"]),
