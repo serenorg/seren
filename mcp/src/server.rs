@@ -25345,6 +25345,27 @@ pub(crate) mod tests {
                 schema["properties"]["organization_id"]["format"], "uuid",
                 "{name}"
             );
+            let revocation = &schema["properties"]["revocation_auth"];
+            let mode_schema = revocation["anyOf"]
+                .as_array()
+                .unwrap_or_else(|| {
+                    panic!("{name}: expected nullable revocation schema: {revocation}")
+                })
+                .iter()
+                .find(|branch| branch.get("enum").is_some() || branch.get("$ref").is_some())
+                .unwrap_or_else(|| panic!("{name}: missing revocation enum: {revocation}"));
+            let mode_schema = if let Some(reference) = mode_schema["$ref"].as_str() {
+                schema
+                    .pointer(reference.strip_prefix('#').unwrap())
+                    .unwrap()
+            } else {
+                mode_schema
+            };
+            assert_eq!(
+                mode_schema["enum"],
+                serde_json::json!(["form_token", "form_token_client_auth", "bearer"]),
+                "{name}: supported revocation modes"
+            );
             // Only the top level is closed; provider-defined parameters stay open.
             let custom = &schema["properties"]["custom_auth_params"];
             assert!(
@@ -25511,6 +25532,18 @@ pub(crate) mod tests {
             full_update,
         ] {
             cases.push(("update_org_oauth_provider", body.clone(), body, false));
+        }
+        for mode in ["form_token", "form_token_client_auth", "bearer"] {
+            let mut authenticated_create = create.clone();
+            authenticated_create["revocation_auth"] = serde_json::json!(mode);
+            cases.push((
+                "create_org_oauth_provider",
+                authenticated_create.clone(),
+                authenticated_create,
+                false,
+            ));
+            let update = serde_json::json!({"revocation_auth": mode});
+            cases.push(("update_org_oauth_provider", update.clone(), update, false));
         }
         let mut create_null_path_prefix = create.clone();
         create_null_path_prefix["connection_api_base"]["path_prefix"] = Value::Null;
@@ -34762,33 +34795,52 @@ pub(crate) mod tests {
 
         let proxy = MockServer::start().await;
         let bytes = b"file";
+        let metadata_received = std::sync::Arc::new(tokio::sync::Notify::new());
+        let metadata_signal = metadata_received.clone();
+        let download_url = format!("{}/signed-download", proxy.uri());
         Mock::given(method("GET"))
             .and(path(
                 "/publishers/seren-storage/buckets/files/objects/by-key/download",
             ))
-            .respond_with(
+            .respond_with(move |_: &wiremock::Request| {
+                metadata_signal.notify_one();
                 ResponseTemplate::new(200)
                     .set_body_json(serde_json::json!({"data": {
                         "object": body_object_record("image/jpeg", 4, &sha256_hex(bytes)),
-                        "download_url": format!("{}/signed-download", proxy.uri()),
+                        "download_url": download_url,
                         "download_headers": {},
                         "download_expires_at": "2026-10-26T18:00:00Z",
                     }}))
-                    .set_delay(std::time::Duration::from_millis(2000)),
-            )
+                    .set_delay(std::time::Duration::from_secs(60))
+            })
             .expect(1)
             .mount(&proxy)
             .await;
         let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
         let mut params = body_object_call("google-drive");
-        params.timeout_ms = Some(500);
-        let result = server
-            .call_publisher(Parameters(params), extensions_with_headers(&[]))
+        // Reach metadata before advancing time so setup under load cannot consume
+        // the caller's deadline before the request is sent.
+        params.timeout_ms = Some(30_000);
+        let call = tokio::spawn(async move {
+            server
+                .call_publisher(Parameters(params), extensions_with_headers(&[]))
+                .await
+        });
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            metadata_received.notified(),
+        )
+        .await
+        .expect("metadata request must reach the delayed response");
+        tokio::time::pause();
+        tokio::time::advance(std::time::Duration::from_secs(30)).await;
+        let result = tokio::time::timeout(std::time::Duration::from_secs(2), call)
             .await
+            .expect("call must finish before the test guard")
+            .expect("call task must not panic")
             .unwrap();
 
-        assert_publisher_call_timed_out(&result, 500);
-        tokio::time::sleep(std::time::Duration::from_millis(2100)).await;
+        assert_publisher_call_timed_out(&result, 30_000);
         assert_eq!(requests_to(&proxy, "/signed-download").await, 0);
         assert_eq!(requests_to(&proxy, "/publishers/google-drive").await, 0);
         proxy.verify().await;

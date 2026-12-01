@@ -176,7 +176,8 @@ pub struct UpdateOAuthProviderRequest {
     pub organization_id: Option<Option<uuid::Uuid>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pkce_required: Option<bool>,
-    /// Revocation request shape, `form_token` or `bearer`. If omitted, left
+    /// Revocation request shape: `form_token`, `form_token_client_auth`, or `bearer`.
+    /// The authenticated form uses `token_endpoint_auth_method`. If omitted, left
     /// unchanged. If null, reset to `form_token`.
     #[serde(
         default,
@@ -685,6 +686,7 @@ mod oauth_provider_update_tests {
             json!({"userinfo_method": "post", "userinfo_id_path": "/account/id",
                 "userinfo_email_path": "/account/email", "revocation_auth": "bearer"}),
             json!({"userinfo_method": "get", "revocation_auth": "form_token"}),
+            json!({"revocation_auth": "form_token_client_auth"}),
             json!({"userinfo_method": null, "userinfo_email_path": "/email", "is_active": false}),
             json!({"connection_api_base": null, "default_access_token_ttl_seconds": null}),
             json!({
