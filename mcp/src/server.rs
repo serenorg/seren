@@ -8541,6 +8541,7 @@ async fn get_presigned_object_storage_object(
     download_url: &str,
     download_headers: &HashMap<String, String>,
     max_bytes: u64,
+    too_large: fn(u64) -> McpError,
 ) -> Result<Vec<u8>, McpError> {
     let client = reqwest::Client::new();
     let mut request = client.get(download_url);
@@ -8564,7 +8565,7 @@ async fn get_presigned_object_storage_object(
     if let Some(length) = response.content_length()
         && length > max_bytes
     {
-        return Err(call_publisher_body_object_too_large(length));
+        return Err(too_large(length));
     }
     let mut bytes = Vec::new();
     while let Some(chunk) = response
@@ -8574,7 +8575,7 @@ async fn get_presigned_object_storage_object(
     {
         let total = bytes.len() as u64 + chunk.len() as u64;
         if total > max_bytes {
-            return Err(call_publisher_body_object_too_large(total));
+            return Err(too_large(total));
         }
         bytes.extend_from_slice(&chunk);
     }
@@ -14367,33 +14368,37 @@ Examples:
         .await
     }
 
-    /// Handle API publisher calls (internal helper for call_publisher)
-    /// Reads a Seren Storage object with the caller's own credentials for use as a
-    /// call_publisher request body. Returns its bytes and stored content type.
-    async fn read_call_publisher_body_object(
+    /// Reads a Seren Storage object with the caller's own credentials, refusing more than
+    /// `max_bytes` and verifying its stored size and checksum. Returns its bytes and stored
+    /// content type.
+    async fn read_seren_storage_object(
         &self,
         extensions: &Extensions,
-        body_object: &CallPublisherBodyObject,
+        bucket_slug: &str,
+        object_key: &str,
+        max_bytes: u64,
+        too_large: fn(u64) -> McpError,
         timeout: std::time::Duration,
     ) -> Result<(Vec<u8>, String), McpError> {
         let api_client = self.api_client_with_timeout(extensions, timeout)?;
         let download = storage_publisher_result(
             "download_object",
             api_client
-                .seren_storage_download_object(&body_object.bucket_slug, &body_object.object_key)
+                .seren_storage_download_object(bucket_slug, object_key)
                 .await,
         )
         .await?
         .data;
         let object = download.object;
         let byte_length = u64::try_from(object.byte_length).unwrap_or(0);
-        if byte_length > MAX_CALL_PUBLISHER_BODY_OBJECT_BYTES {
-            return Err(call_publisher_body_object_too_large(byte_length));
+        if byte_length > max_bytes {
+            return Err(too_large(byte_length));
         }
         let bytes = get_presigned_object_storage_object(
             &download.download_url,
             &download.download_headers,
-            MAX_CALL_PUBLISHER_BODY_OBJECT_BYTES,
+            max_bytes,
+            too_large,
         )
         .await?;
         if bytes.len() as u64 != byte_length
@@ -14411,6 +14416,7 @@ Examples:
         Ok((bytes, object.content_type))
     }
 
+    /// Handle API publisher calls (internal helper for call_publisher)
     async fn call_publisher_api(
         &self,
         params: &CallPublisherParams,
@@ -14482,7 +14488,14 @@ Examples:
         // so an unreadable or oversized object is refused before anything is charged.
         if let Some(body_object) = params.body_object.as_ref() {
             let (bytes, content_type) = self
-                .read_call_publisher_body_object(extensions, body_object, timeout)
+                .read_seren_storage_object(
+                    extensions,
+                    &body_object.bucket_slug,
+                    &body_object.object_key,
+                    MAX_CALL_PUBLISHER_BODY_OBJECT_BYTES,
+                    call_publisher_body_object_too_large,
+                    timeout,
+                )
                 .await?;
             let has_content_type = request_headers
                 .iter()
@@ -34079,6 +34092,7 @@ pub(crate) mod tests {
             &format!("{}/signed-download", proxy.uri()),
             &HashMap::new(),
             max,
+            call_publisher_body_object_too_large,
         )
         .await
         .unwrap_err()
