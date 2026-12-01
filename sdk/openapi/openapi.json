@@ -135,6 +135,16 @@
           "400": {
             "description": "Invalid request (validation error)"
           },
+          "403": {
+            "description": "Account unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal server error"
           }
@@ -165,6 +175,16 @@
           },
           "401": {
             "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Account unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -270,7 +290,7 @@
             "description": "Sign-in required"
           },
           "403": {
-            "description": "Fresh sign-in or current-address confirmation required"
+            "description": "Account unavailable, fresh sign-in required, or current-address confirmation required"
           },
           "409": {
             "description": "Address unavailable or another change still undoable"
@@ -361,7 +381,7 @@
             "description": "Sign-in refused: invalid credentials"
           },
           "403": {
-            "description": "Email confirmation required (`email_verification_required`)",
+            "description": "Account unavailable (`account_unavailable`) or email confirmation required (`email_verification_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -870,6 +890,16 @@
           },
           "400": {
             "description": "Invalid request, weak password, or current terms not accepted"
+          },
+          "403": {
+            "description": "Account unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "409": {
             "description": "Email already registered"
@@ -3299,7 +3329,7 @@
             }
           },
           "403": {
-            "description": "Email confirmation required (`email_verification_required`). With `response_mode=json` the body is a `BrowserSignInError` with `confirm_email`.",
+            "description": "Account unavailable (`account_unavailable`), or email confirmation required (`email_verification_required`). Account-unavailable refusals use the standard error body in every response mode. Otherwise, with `response_mode=json` the body is a `BrowserSignInError` with `confirm_email`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16638,6 +16668,43 @@
         }
       }
     },
+    "/publishers/seren-cloud/deployments/{id}/seren-link": {
+      "get": {
+        "tags": [
+          "Seren Cloud"
+        ],
+        "summary": "Connect a managed agent's browser gateway to Seren Link.",
+        "operationId": "gateway",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "Seren Link gateway connection"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/publishers/suggest": {
       "get": {
         "tags": [
@@ -22118,6 +22185,33 @@
           }
         }
       },
+      "ConnectionApiBase": {
+        "type": "object",
+        "description": "Allowed source, host suffixes and path for a connection's API base URL.",
+        "required": [
+          "source",
+          "allowed_host_suffixes"
+        ],
+        "properties": {
+          "allowed_host_suffixes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "path_prefix": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "example": "token_response:instance_url"
+          }
+        },
+        "additionalProperties": false
+      },
       "ConnectionsResponse": {
         "type": "object",
         "required": [
@@ -22572,8 +22666,27 @@
             "type": "string",
             "description": "App secret, encrypted when present; empty only for an Etsy publisher descriptor."
           },
+          "connection_api_base": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ConnectionApiBase",
+                "description": "Connection-specific API base policy. Omitted when the provider uses a fixed API host."
+              }
+            ]
+          },
           "custom_auth_params": {
             "description": "Custom provider-specific authorization URL parameters (e.g., {\"access_type\": \"offline\"} for Google)"
+          },
+          "default_access_token_ttl_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Token lifetime in seconds when the provider omits expires_in (60-86400)."
           },
           "description": {
             "type": [
@@ -28770,9 +28883,28 @@
               "client_id": {
                 "type": "string"
               },
+              "connection_api_base": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ConnectionApiBase",
+                    "description": "Connection-specific API base policy. Omitted when the provider uses a fixed API host."
+                  }
+                ]
+              },
               "created_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "default_access_token_ttl_seconds": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "Token lifetime in seconds when the provider omits expires_in (60-86400)."
               },
               "description": {
                 "type": [
@@ -34795,9 +34927,28 @@
                 "client_id": {
                   "type": "string"
                 },
+                "connection_api_base": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConnectionApiBase",
+                      "description": "Connection-specific API base policy. Omitted when the provider uses a fixed API host."
+                    }
+                  ]
+                },
                 "created_at": {
                   "type": "string",
                   "format": "date-time"
+                },
+                "default_access_token_ttl_seconds": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32",
+                  "description": "Token lifetime in seconds when the provider omits expires_in (60-86400)."
                 },
                 "description": {
                   "type": [
@@ -38219,7 +38370,7 @@
           "params": {
             "type": "array",
             "items": {},
-            "description": "SQL publishers only. Values bound in order to `$1..$n`: null, booleans, integers\n(`bigint`), floats (`double precision`), strings (`text`), arrays of strings (`text[]`)\nand objects (`jsonb`). Cast a parameter in SQL when its column type differs."
+            "description": "SQL publishers only. Values bound in order to `$1..$n`: null, booleans, integers\n(`bigint`), floats (`double precision`), strings (`text`), homogeneous arrays of strings (`text[]`), integers (`int8[]`), floats (`float8[]`) or booleans (`bool[]`)\nand objects (`jsonb`). Cast a parameter in SQL when its column type differs."
           },
           "query": {
             "type": "string",
@@ -43444,6 +43595,10 @@
             },
             "description": "Publisher operations the hired copy's skill scripts may call. Each\ngrant's publisher must be declared as a `seren_publisher` connector in\na bundle skill spec, an asset whose path ends in `skill.spec.yaml`, for\nexample at the bundle root:\n`skill: template` followed by `connectors:` with an entry\n`daytona: {kind: seren_publisher, publisher: daytona}` per publisher.\nA root `skill.spec.yaml` also requires the root `SKILL.md`, if present,\nto have YAML frontmatter with `name` and `description` and a top-level\n`# ` heading."
           },
+          "sponsor_links": {
+            "type": "boolean",
+            "description": "Whether a managed agent may be hired through a company's link."
+          },
           "stage_counts": {
             "type": "array",
             "items": {
@@ -43464,6 +43619,17 @@
               "$ref": "#/components/schemas/StorePasswordRule"
             },
             "description": "Per-store password generation rules and form selectors for protected browser password changes."
+          },
+          "voice": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ManagedAgentTemplateVoice",
+                "description": "Optional live voice settings for every hired managed agent."
+              }
+            ]
           },
           "workload_egress": {
             "type": "boolean",
@@ -44693,6 +44859,23 @@
           }
         }
       },
+      "ManagedAgentTemplateVoice": {
+        "type": "object",
+        "description": "Live voice offered by a managed agent release.",
+        "required": [
+          "model_id",
+          "voice"
+        ],
+        "properties": {
+          "model_id": {
+            "type": "string"
+          },
+          "voice": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "ManagedAgentTemplateWhy": {
         "type": "object",
         "description": "The section of an Employee's public page headed \"Why {name}\".",
@@ -45125,9 +45308,28 @@
           "client_id": {
             "type": "string"
           },
+          "connection_api_base": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ConnectionApiBase",
+                "description": "Connection-specific API base policy. Omitted when the provider uses a fixed API host."
+              }
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "default_access_token_ttl_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Token lifetime in seconds when the provider omits expires_in (60-86400)."
           },
           "description": {
             "type": [
@@ -52107,6 +52309,8 @@
       "SellerVisitFunnel": {
         "type": "object",
         "required": [
+          "chat_windows_shown",
+          "chat_window_visitors",
           "product",
           "visitors",
           "page_view_visitors",
@@ -52114,6 +52318,14 @@
           "hires"
         ],
         "properties": {
+          "chat_window_visitors": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "chat_windows_shown": {
+            "type": "integer",
+            "format": "int64"
+          },
           "hire_click_visitors": {
             "type": "integer",
             "format": "int64"
@@ -53807,6 +54019,7 @@
           "superseded",
           "deployment_unavailable",
           "invalid_material",
+          "connection_reconnect_required",
           "template_suspended",
           "internal"
         ]
@@ -54441,8 +54654,27 @@
             ],
             "description": "Optional new client secret (will be re-encrypted). If omitted, keep existing."
           },
+          "connection_api_base": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ConnectionApiBase",
+                "description": "Omitted keeps the policy; null clears it."
+              }
+            ]
+          },
           "custom_auth_params": {
             "description": "Custom provider-specific authorization URL parameters. If omitted, leave unchanged."
+          },
+          "default_access_token_ttl_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Omitted keeps the default lifetime; null clears it."
           },
           "description": {
             "type": [

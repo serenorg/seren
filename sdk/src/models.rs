@@ -130,9 +130,24 @@ pub struct UpdateOAuthProviderRequest {
     /// New client secret, stored encrypted. If omitted, the existing secret is kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_secret: Option<String>,
+    /// Connection-specific API base policy. Omitted keeps the policy; null clears it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
+    pub connection_api_base: Option<Option<crate::ConnectionApiBase>>,
     /// Custom provider-specific authorization URL parameters. If omitted, left unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_auth_params: Option<serde_json::Value>,
+    /// Token lifetime in seconds when the provider omits expires_in (60-86400).
+    /// Omitted keeps the default lifetime; null clears it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
+    pub default_access_token_ttl_seconds: Option<Option<i32>>,
     /// If omitted, left unchanged. If null, cleared.
     #[serde(
         default,
@@ -671,10 +686,44 @@ mod oauth_provider_update_tests {
                 "userinfo_email_path": "/account/email", "revocation_auth": "bearer"}),
             json!({"userinfo_method": "get", "revocation_auth": "form_token"}),
             json!({"userinfo_method": null, "userinfo_email_path": "/email", "is_active": false}),
+            json!({"connection_api_base": null, "default_access_token_ttl_seconds": null}),
+            json!({
+                "connection_api_base": {
+                    "source": "token_response:instance_url",
+                    "allowed_host_suffixes": [".my.salesforce.com"]
+                },
+                "default_access_token_ttl_seconds": 3600
+            }),
+            json!({
+                "connection_api_base": {
+                    "source": "userinfo:/api_domain",
+                    "allowed_host_suffixes": [".pipedrive.com"],
+                    "path_prefix": "/v1"
+                },
+                "default_access_token_ttl_seconds": 60
+            }),
+            json!({"connection_api_base": null, "default_access_token_ttl_seconds": 86400, "is_active": false}),
         ] {
             let request: UpdateOAuthProviderRequest = serde_json::from_value(wire.clone()).unwrap();
             assert_eq!(serde_json::to_value(request).unwrap(), wire);
         }
+        let null_path_prefix: UpdateOAuthProviderRequest = serde_json::from_value(json!({
+            "connection_api_base": {
+                "source": "token_response:instance_url",
+                "allowed_host_suffixes": [".example.com"],
+                "path_prefix": null
+            }
+        }))
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(null_path_prefix).unwrap(),
+            json!({
+                "connection_api_base": {
+                    "source": "token_response:instance_url",
+                    "allowed_host_suffixes": [".example.com"]
+                }
+            })
+        );
         assert_eq!(
             serde_json::to_value(UpdateOAuthProviderRequest::default()).unwrap(),
             json!({})
@@ -684,6 +733,8 @@ mod oauth_provider_update_tests {
     #[test]
     fn oauth_provider_update_retains_outer_presence() {
         let omitted: UpdateOAuthProviderRequest = serde_json::from_value(json!({})).unwrap();
+        assert!(omitted.connection_api_base.is_none());
+        assert!(omitted.default_access_token_ttl_seconds.is_none());
         assert!(omitted.userinfo_method.is_none());
         assert!(omitted.userinfo_id_path.is_none());
         assert!(omitted.userinfo_email_path.is_none());
@@ -694,12 +745,18 @@ mod oauth_provider_update_tests {
         assert!(omitted.revocation_url.is_none());
         assert!(omitted.organization_id.is_none());
         let cleared: UpdateOAuthProviderRequest = serde_json::from_value(json!({
+            "connection_api_base": null, "default_access_token_ttl_seconds": null,
             "userinfo_method": null, "userinfo_id_path": null,
             "userinfo_email_path": null, "revocation_auth": null,
             "description": null, "logo_url": null, "userinfo_url": null,
             "revocation_url": null, "organization_id": null
         }))
         .unwrap();
+        assert!(matches!(cleared.connection_api_base, Some(None)));
+        assert!(matches!(
+            cleared.default_access_token_ttl_seconds,
+            Some(None)
+        ));
         assert!(matches!(cleared.userinfo_method, Some(None)));
         assert!(matches!(cleared.userinfo_id_path, Some(None)));
         assert!(matches!(cleared.userinfo_email_path, Some(None)));
@@ -710,12 +767,25 @@ mod oauth_provider_update_tests {
         assert!(matches!(cleared.revocation_url, Some(None)));
         assert!(matches!(cleared.organization_id, Some(None)));
         let supplied: UpdateOAuthProviderRequest = serde_json::from_value(json!({
+            "connection_api_base": {
+                "source": "token_response:instance_url",
+                "allowed_host_suffixes": [".example.com"],
+                "path_prefix": "/v1"
+            },
+            "default_access_token_ttl_seconds": 3600,
             "userinfo_method": "post", "userinfo_id_path": "/account/id",
             "userinfo_email_path": "", "revocation_auth": "bearer",
             "description": "", "logo_url": "", "userinfo_url": "",
             "revocation_url": "", "organization_id": "00000000-0000-0000-0000-000000000001"
         }))
         .unwrap();
+        let Some(Some(api_base)) = supplied.connection_api_base else {
+            panic!("expected supplied connection_api_base");
+        };
+        assert_eq!(api_base.source, "token_response:instance_url");
+        assert_eq!(api_base.allowed_host_suffixes, vec![".example.com"]);
+        assert_eq!(api_base.path_prefix.as_deref(), Some("/v1"));
+        assert_eq!(supplied.default_access_token_ttl_seconds, Some(Some(3600)));
         assert!(matches!(supplied.userinfo_method, Some(Some(_))));
         assert!(matches!(supplied.revocation_auth, Some(Some(_))));
         assert_eq!(
@@ -759,7 +829,14 @@ mod oauth_provider_update_tests {
         let wire = json!({
             "authorization_url": "https://provider.example/authorize",
             "client_id": "client", "client_secret": "test-secret",
-            "custom_auth_params": {"prompt": "consent"}, "description": "Provider",
+            "connection_api_base": {
+                "source": "token_response:instance_url",
+                "allowed_host_suffixes": [".provider.example"],
+                "path_prefix": "/v1"
+            },
+            "custom_auth_params": {"prompt": "consent"},
+            "default_access_token_ttl_seconds": 3600,
+            "description": "Provider",
             "is_active": false, "logo_url": "https://provider.example/logo.png",
             "name": "Provider", "organization_id": "00000000-0000-0000-0000-000000000001",
             "pkce_required": false, "revocation_url": "https://provider.example/revoke",
@@ -773,6 +850,15 @@ mod oauth_provider_update_tests {
     #[test]
     fn oauth_provider_update_rejects_invalid_modes_and_field_types() {
         for wire in [
+            json!({"connection_api_base": "https://provider.example"}),
+            json!({"connection_api_base": {"source": "token_response:instance_url"}}),
+            json!({"connection_api_base": {
+                "source": "token_response:instance_url",
+                "allowed_host_suffixes": [".example.com"],
+                "unexpected": true
+            }}),
+            json!({"default_access_token_ttl_seconds": "3600"}),
+            json!({"default_access_token_ttl_seconds": 3600.5}),
             json!({"userinfo_method": "put"}),
             json!({"revocation_auth": "basic"}),
             json!({"userinfo_id_path": false}),
@@ -809,6 +895,15 @@ mod oauth_provider_update_tests {
                 "userinfo_email_path": null, "revocation_auth": null}),
             json!({"userinfo_method": "post", "userinfo_id_path": "/id",
                 "userinfo_email_path": "/email", "revocation_auth": "bearer", "pkce_required": false}),
+            json!({"connection_api_base": null, "default_access_token_ttl_seconds": null}),
+            json!({
+                "connection_api_base": {
+                    "source": "token_response:instance_url",
+                    "allowed_host_suffixes": [".example.com"],
+                    "path_prefix": "/v1"
+                },
+                "default_access_token_ttl_seconds": 3600
+            }),
         ] {
             let proxy = MockServer::start().await;
             let organization_id = uuid::Uuid::from_u128(1);
@@ -931,10 +1026,15 @@ mod oauth_provider_update_tests {
     }
 
     fn normalize_optional_provider_paths(envelope: &mut serde_json::Value) {
-        // The response schema permits null or omission for these optional paths.
+        // The response schema permits null or omission for these optional fields.
         fn normalize(provider: &mut serde_json::Value) {
             let provider = provider.as_object_mut().unwrap();
-            for field in ["userinfo_id_path", "userinfo_email_path"] {
+            for field in [
+                "userinfo_id_path",
+                "userinfo_email_path",
+                "connection_api_base",
+                "default_access_token_ttl_seconds",
+            ] {
                 if provider.get(field).is_some_and(serde_json::Value::is_null) {
                     provider.remove(field);
                 }
@@ -961,12 +1061,26 @@ mod oauth_provider_update_tests {
                 (
                     "get",
                     "form_token",
-                    json!({"userinfo_id_path": null, "userinfo_email_path": null}),
+                    json!({
+                        "userinfo_id_path": null,
+                        "userinfo_email_path": null,
+                        "connection_api_base": null,
+                        "default_access_token_ttl_seconds": null
+                    }),
                 ),
                 (
                     "post",
                     "bearer",
-                    json!({"userinfo_id_path": "/account/id", "userinfo_email_path": "/account/email"}),
+                    json!({
+                        "userinfo_id_path": "/account/id",
+                        "userinfo_email_path": "/account/email",
+                        "connection_api_base": {
+                            "source": "token_response:instance_url",
+                            "allowed_host_suffixes": [".my.salesforce.com"],
+                            "path_prefix": "/services/data"
+                        },
+                        "default_access_token_ttl_seconds": 3600
+                    }),
                 ),
                 // The response schema types both modes as open strings; only requests use
                 // the closed enums, so an unlisted response value still decodes verbatim.

@@ -149,6 +149,8 @@ pub async fn create(
         .map_err(|e| anyhow::anyhow!("Invalid organization ID: {}", e))?;
 
     let request = CreateOAuthProviderRequest {
+        connection_api_base: None,
+        default_access_token_ttl_seconds: None,
         userinfo_method: None,
         userinfo_id_path: None,
         userinfo_email_path: None,
@@ -216,6 +218,8 @@ pub async fn update(
         Uuid::parse_str(provider_id).map_err(|e| anyhow::anyhow!("Invalid provider ID: {}", e))?;
 
     let request = UpdateOAuthProviderRequest {
+        connection_api_base: None,
+        default_access_token_ttl_seconds: None,
         userinfo_method: None,
         userinfo_id_path: None,
         userinfo_email_path: None,

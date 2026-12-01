@@ -24690,13 +24690,22 @@ pub(crate) mod tests {
                     .is_some_and(|branches| branches.iter().any(accepts_null))
             })
         }
-        for field in ["description", "logo_url", "userinfo_url", "revocation_url"] {
+        for field in [
+            "connection_api_base",
+            "default_access_token_ttl_seconds",
+            "description",
+            "logo_url",
+            "userinfo_url",
+            "revocation_url",
+        ] {
             assert!(
                 accepts_null(&schema["properties"][field]),
                 "{field} must accept null"
             );
         }
         for field in [
+            "connection_api_base",
+            "default_access_token_ttl_seconds",
             "description",
             "logo_url",
             "userinfo_url",
@@ -24730,6 +24739,15 @@ pub(crate) mod tests {
                 "userinfo_email_path": null, "revocation_auth": null}),
             serde_json::json!({"userinfo_method": "post", "userinfo_id_path": "/id",
                 "userinfo_email_path": "/email", "revocation_auth": "bearer", "is_active": false}),
+            serde_json::json!({"connection_api_base": null, "default_access_token_ttl_seconds": null}),
+            serde_json::json!({
+                "connection_api_base": {
+                    "source": "token_response:instance_url",
+                    "allowed_host_suffixes": [".my.salesforce.com"],
+                    "path_prefix": "/services/data"
+                },
+                "default_access_token_ttl_seconds": 3600
+            }),
         ] {
             for ownership in [None, Some(None), Some(Some(Uuid::from_u128(9)))] {
                 let proxy = MockServer::start().await;
@@ -24813,6 +24831,12 @@ pub(crate) mod tests {
             "token_endpoint_auth_method": "client_secret_post",
             "userinfo_method": "post", "userinfo_id_path": "/account_id",
             "userinfo_email_path": "/email", "revocation_auth": "bearer",
+            "connection_api_base": {
+                "source": "token_response:instance_url",
+                "allowed_host_suffixes": [".example.com"],
+                "path_prefix": "/v1"
+            },
+            "default_access_token_ttl_seconds": 3600,
             "custom_auth_params": {
                 "access_type": "offline", "prompt": "consent", "hd": "example.com",
                 "nested": {"any": 1}
@@ -25074,10 +25098,48 @@ pub(crate) mod tests {
                 "userinfo_email_path": null, "revocation_auth": null}),
             serde_json::json!({"userinfo_method": "post", "userinfo_id_path": "/id",
                 "userinfo_email_path": "/email", "revocation_auth": "bearer", "is_active": false}),
+            serde_json::json!({"connection_api_base": null, "default_access_token_ttl_seconds": null}),
+            serde_json::json!({
+                "connection_api_base": {
+                    "source": "userinfo:/api_domain",
+                    "allowed_host_suffixes": [".pipedrive.com"]
+                },
+                "default_access_token_ttl_seconds": 60
+            }),
             full_update,
         ] {
             cases.push(("update_org_oauth_provider", body.clone(), body, false));
         }
+        let mut create_null_path_prefix = create.clone();
+        create_null_path_prefix["connection_api_base"]["path_prefix"] = Value::Null;
+        let mut expected_create_no_path_prefix = create.clone();
+        expected_create_no_path_prefix["connection_api_base"]
+            .as_object_mut()
+            .unwrap()
+            .remove("path_prefix");
+        cases.push((
+            "create_org_oauth_provider",
+            create_null_path_prefix,
+            expected_create_no_path_prefix,
+            false,
+        ));
+        cases.push((
+            "update_org_oauth_provider",
+            serde_json::json!({
+                "connection_api_base": {
+                    "source": "token_response:instance_url",
+                    "allowed_host_suffixes": [".example.com"],
+                    "path_prefix": null
+                }
+            }),
+            serde_json::json!({
+                "connection_api_base": {
+                    "source": "token_response:instance_url",
+                    "allowed_host_suffixes": [".example.com"]
+                }
+            }),
+            false,
+        ));
         cases.push((
             "update_org_oauth_provider",
             serde_json::json!({
@@ -25181,6 +25243,24 @@ pub(crate) mod tests {
                         failures.push(format!("{name} {field}: {result:?}"));
                     }
                 }
+            }
+            let mut bad_api_base = valid.clone();
+            bad_api_base["connection_api_base"] = serde_json::json!({
+                "source": "token_response:instance_url",
+                "allowed_host_suffixes": [".example.com"],
+                "unexpected_host_option": true
+            });
+            let result = client
+                .call_tool(
+                    CallToolRequestParams::new(name)
+                        .with_arguments(bad_api_base.as_object().unwrap().clone()),
+                )
+                .await;
+            if !matches!(result, Err(rmcp::service::ServiceError::McpError(ref error))
+                if error.code == rmcp::model::ErrorCode::INVALID_PARAMS
+                    && error.message.contains("unexpected_host_option"))
+            {
+                failures.push(format!("{name} connection_api_base: {result:?}"));
             }
         }
         let requests = proxy.received_requests().await.unwrap();
@@ -33061,11 +33141,16 @@ pub(crate) mod tests {
         }
     }
 
-    async fn stalled_response_body() -> (String, tokio::task::JoinHandle<()>) {
+    async fn stalled_response_body() -> (
+        String,
+        tokio::task::JoinHandle<()>,
+        tokio::sync::oneshot::Receiver<()>,
+    ) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
+        let (headers_sent, headers_received) = tokio::sync::oneshot::channel();
         let task = tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
             let mut request = Vec::new();
@@ -33081,16 +33166,17 @@ pub(crate) mod tests {
                 )
                 .await
                 .unwrap();
+            let _ = headers_sent.send(());
             std::future::pending::<()>().await;
         });
-        (format!("http://{address}"), task)
+        (format!("http://{address}"), task, headers_received)
     }
 
     #[tokio::test]
     async fn call_publisher_signed_payment_body_reads_share_the_deadline() {
         let payment = BASE64.encode(serde_json::json!({"x402Version": 2}).to_string());
         for format in ["json", "text"] {
-            let (url, task) = stalled_response_body().await;
+            let (url, task, _) = stalled_response_body().await;
             let server = SerenMcpServer::new("test-key", &url).unwrap();
             let params = serde_json::from_value(serde_json::json!({
                 "publisher": "acme", "method": "POST", "path": "/work",
@@ -33901,7 +33987,7 @@ pub(crate) mod tests {
         use wiremock::{Mock, MockServer, ResponseTemplate};
 
         let proxy = MockServer::start().await;
-        let (download_url, task) = stalled_response_body().await;
+        let (download_url, task, headers_received) = stalled_response_body().await;
         Mock::given(method("GET"))
             .and(path(
                 "/publishers/seren-storage/buckets/files/objects/by-key/download",
@@ -33919,20 +34005,30 @@ pub(crate) mod tests {
             .await;
         let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
         let mut params = body_object_call("google-drive");
-        params.timeout_ms = Some(200);
-        let result = tokio::time::timeout(
-            std::time::Duration::from_secs(2),
-            server.call_publisher(Parameters(params), extensions_with_headers(&[])),
-        )
-        .await;
+        // Reach the stalled body before moving the clock: a short wall-clock
+        // deadline can expire during setup when the full suite is running.
+        params.timeout_ms = Some(30_000);
+        let call = tokio::spawn(async move {
+            server
+                .call_publisher(Parameters(params), extensions_with_headers(&[]))
+                .await
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(5), headers_received)
+            .await
+            .expect("download must reach its stalled response body")
+            .expect("download fixture must send response headers");
+        tokio::time::pause();
+        tokio::time::advance(std::time::Duration::from_secs(30)).await;
+        let result = tokio::time::timeout(std::time::Duration::from_secs(2), call).await;
         task.abort();
         let _ = task.await;
 
         assert_publisher_call_timed_out(
             &result
                 .expect("call must finish before the test guard")
+                .expect("call task must not panic")
                 .unwrap(),
-            200,
+            30_000,
         );
         assert_eq!(requests_to(&proxy, "/publishers/google-drive").await, 0);
         proxy.verify().await;
