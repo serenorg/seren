@@ -282,6 +282,7 @@ Use `create_seren_agent_template_deployment` to create a managed agent deploymen
 | Browser sign-in | `get_active_seren_agent_browser_handoff`, `create_seren_agent_browser_handoff_ticket` |
 | Inspect owned templates and profiles | `list_organization_seren_agent_templates`, `get_seren_agent_template_profile` |
 | Read an owned managed agent's run timelines | `list_seren_agent_template_runs`, `get_seren_agent_template_run` |
+| List where hires of your organization's published Employees are failing | `list_seren_agent_owner_problems` |
 | Edit the catalog profile, rename the Employee, or change the listing preference | `update_seren_agent_template_profile`, `update_seren_agent_template_listing` |
 | Upload, replace or remove the full-length picture | `upload_seren_agent_template_avatar`, `delete_seren_agent_template_avatar` |
 | Start and complete a signed intro video upload | `create_seren_agent_template_intro_video_upload`, `complete_seren_agent_template_intro_video_upload` |
@@ -289,6 +290,8 @@ Use `create_seren_agent_template_deployment` to create a managed agent deploymen
 | Publish, discard a draft or remove the first live video | `publish_seren_agent_template_intro_video`, `discard_seren_agent_template_intro_video_draft`, `delete_seren_agent_template_intro_video` |
 | Resubmit a rejected template for review | `request_seren_agent_template_review` |
 | Publish a template release | `publish_seren_agent_template_release` |
+| Preview publishing an Employee release from a managed deployment | `preview_seren_agent_deployment_publication` |
+| Publish an Employee release from a managed deployment | `publish_seren_agent_deployment` |
 | Manage approved CI release sources | `list_seren_agent_release_sources`, `approve_seren_agent_release_source`, `update_seren_agent_release_source`, `revoke_seren_agent_release_source` |
 | Review and decide held Employee releases | `list_seren_agent_held_releases`, `approve_seren_agent_held_release`, `refuse_seren_agent_held_release` |
 | Inspect or set template service fees | `get_seren_agent_template_run_fee`, `set_seren_agent_template_run_fee`, `list_seren_agent_template_run_fee_changes` |
