@@ -7485,6 +7485,104 @@
         ]
       }
     },
+    "/deployments/{id}/pin": {
+      "put": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Pin a hire above unpinned hires. Up to ten hires may be pinned; repeating a pin preserves its time.",
+        "operationId": "seren_agent_pin_managed_agent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated hire as its hirer sees it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ManagedAgentOwnerView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Only the hirer may change pins"
+          },
+          "404": {
+            "description": "Hire not found"
+          },
+          "409": {
+            "description": "Ten hires are already pinned (pin_limit_reached)"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Unpin a hire. Repeating an unpin leaves the hire unpinned.",
+        "operationId": "seren_agent_unpin_managed_agent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated hire as its hirer sees it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ManagedAgentOwnerView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Only the hirer may change pins"
+          },
+          "404": {
+            "description": "Hire not found"
+          },
+          "409": {
+            "description": "Ten hires are already pinned (pin_limit_reached)"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/deployments/{id}/progress": {
       "get": {
         "tags": [
@@ -9185,6 +9283,114 @@
           },
           "404": {
             "description": "Managed agent not found"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/deployments/{id}/sponsor-settings": {
+      "get": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Read settings for a managed agent hired through a company's link.",
+        "operationId": "seren_agent_get_managed_agent_sponsor_settings",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current settings. The response must not be cached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_SponsorSettingsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "The credential cannot access this hire"
+          },
+          "404": {
+            "description": "Hire or settings not found"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Change settings for a managed agent hired through a company's link.",
+        "operationId": "seren_agent_save_managed_agent_sponsor_settings",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SponsorSettingsWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Settings saved or awaiting confirmation. The response must not be cached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_SponsorSettingsWriteResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid settings"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "The credential cannot change this hire"
+          },
+          "404": {
+            "description": "Hire not found"
+          },
+          "409": {
+            "description": "Settings changed before this request completed"
           }
         },
         "security": [
@@ -12354,6 +12560,50 @@
         "security": []
       }
     },
+    "/templates/{slug}/sponsors/{handle}": {
+      "get": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Read the public details for a company's link.",
+        "operationId": "seren_agent_get_managed_agent_sponsor",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Managed agent template",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "handle",
+            "in": "path",
+            "description": "The company's handle",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Public company details. The response must not be cached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_SponsorPublicView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Company link not found"
+          }
+        }
+      }
+    },
     "/templates/{template_slug}/addons": {
       "get": {
         "tags": [
@@ -12571,7 +12821,7 @@
             }
           },
           "400": {
-            "description": "Invalid request, the template cannot be hired with the selected provider (`managed_agent_template_provider_unsupported`), a `mail_and_files` or `directory_read` template was hired without `provider` or `oauth_connection_id`, or a `sign_in_only` template was hired with one (`connection_not_accepted`)",
+            "description": "Invalid request, the template cannot be hired with the selected provider (`managed_agent_template_provider_unsupported`), a `mail_and_files` or `directory_read` template was hired without `provider` or `oauth_connection_id`, a `sign_in_only` template was hired with one (`connection_not_accepted`), `sponsor` was sent together with `hire_name` (`managed_agent_sponsor_hire_name_not_accepted`), `entry_point` was sent without `sponsor` (`managed_agent_sponsor_entry_point_requires_sponsor`), or the template release cannot be hired through a company's link (`managed_agent_sponsor_links_not_accepted`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12601,7 +12851,7 @@
             }
           },
           "404": {
-            "description": "Template not found, suspended, or taken off the catalog by its Owner (new hires by anyone outside the publishing organization), connected account not found, or the Employee needs a sandbox runtime class Seren doesn't offer (`runtime_class_not_found`; `details.runtime_class` names it and `details.offered` lists the offered classes)",
+            "description": "Template not found, suspended, or taken off the catalog by its Owner (new hires by anyone outside the publishing organization), the company's handle does not resolve to an available company link (`managed_agent_sponsor_link_not_found`), connected account not found, or the Employee needs a sandbox runtime class Seren doesn't offer (`runtime_class_not_found`; `details.runtime_class` names it and `details.offered` lists the offered classes)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12611,7 +12861,7 @@
             }
           },
           "409": {
-            "description": "The template is waiting for platform review (`managed_agent_template_not_approved`), a hire is in progress, the account must be reconnected, the hirer's email address is unconfirmed (`owner_email_unverified`; `details.email` names the address and `details.confirmation_email` reports confirmation delivery), the template's setup is unavailable (`template_artifact_unavailable`), its setup does not match the published revision (`template_artifact_mismatch`), a required service has changed (`managed_agent_template_unavailable`), or a run kind is priced below its minimum (`run_fee_below_minimum`)",
+            "description": "The template is waiting for platform review (`managed_agent_template_not_approved`), a hire is in progress, a live hire already uses that name (`managed_agent_hire_name_taken`), the account must be reconnected, the hirer's email address is unconfirmed (`owner_email_unverified`; `details.email` names the address and `details.confirmation_email` reports confirmation delivery), the template's setup is unavailable (`template_artifact_unavailable`), its setup does not match the published revision (`template_artifact_mismatch`), a required service has changed (`managed_agent_template_unavailable`), or a run kind is priced below its minimum (`run_fee_below_minimum`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -17567,6 +17817,17 @@
           "timezone"
         ],
         "properties": {
+          "entry_point": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SponsorEntryPoint",
+                "description": "The entry point (`window`, `page`, or `mcp`) when hiring through a\ncompany's link. Accepted only with `sponsor`; defaults to `page`."
+              }
+            ]
+          },
           "hire_name": {
             "type": [
               "string",
@@ -17592,6 +17853,13 @@
                 "description": "Required for `mail_and_files` and `directory_read` templates and with\n`oauth_connection_id` for `mail_read` templates; omit for `sign_in_only` templates."
               }
             ]
+          },
+          "sponsor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The company's handle when hiring an Employee through a company's link.\nCannot be sent together with `hire_name`."
           },
           "timezone": {
             "type": "string"
@@ -17660,6 +17928,17 @@
           "include_route": {
             "type": "boolean",
             "description": "Also return the Seren Private Models address and the hire's model."
+          },
+          "purpose": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RunModelKeyPurpose",
+                "description": "Request model access for a live voice session offered by the release."
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -19230,8 +19509,15 @@
               "lookalike_check": {
                 "type": "boolean"
               },
+              "origin": {
+                "type": "string",
+                "description": "Origin for a company's link, when applicable."
+              },
               "punycode_host": {
                 "type": "string"
+              },
+              "purpose": {
+                "$ref": "#/components/schemas/ManagedAgentWebsitePurpose"
               },
               "read_only": {
                 "type": "boolean"
@@ -20003,6 +20289,22 @@
                 },
                 "description": "The hire's add-ons, oldest first. Only the person who hired it sees this. Absent when\nadd-ons are not available for the hire; empty when they are and none has a version."
               },
+              "chat_rank": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "One-based order across the hirer's own hires: pinned hires first, oldest pin first;\nunpinned hires by chats_30d descending, latest conversation\nactivity descending (null last), creation descending, then ID ascending. Only the hirer sees it."
+              },
+              "chats_30d": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "Hirer's messages in the past 30 days from web chat, WebSocket chat, shared person\nchannels (including Slack and Teams), dedicated Slack apps, and email replies.\nExcludes SDK/API, webhook, scheduled, automatic and system messages. Only the hirer sees it."
+              },
               "connection": {
                 "oneOf": [
                   {
@@ -20093,6 +20395,14 @@
                     "description": "Why Seren paused the deployment, when it did."
                   }
                 ]
+              },
+              "pinned_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "When the hirer pinned this hire, or null when unpinned. Only the hirer sees it."
               },
               "platform_managed": {
                 "type": "boolean",
@@ -24298,6 +24608,133 @@
           }
         }
       },
+      "DataResponse_SponsorPublicView": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "handle",
+              "name",
+              "allowed_origins",
+              "privacy_notice_url",
+              "brief_recipients_line",
+              "voice",
+              "topics"
+            ],
+            "properties": {
+              "allowed_origins": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "brief_recipients_line": {
+                "type": "string"
+              },
+              "handle": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "privacy_notice_url": {
+                "type": "string"
+              },
+              "topics": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SponsorPublicTopic"
+                }
+              },
+              "voice": {
+                "type": "boolean"
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "DataResponse_SponsorSettingsView": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "revision",
+              "settings"
+            ],
+            "properties": {
+              "revision": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "settings": {
+                "$ref": "#/components/schemas/SponsorSettings"
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "DataResponse_SponsorSettingsWriteResponse": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SponsorSettingsView"
+              },
+              {
+                "$ref": "#/components/schemas/PendingSponsorSettings"
+              }
+            ]
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
       "DataResponse_StandingDecisionAnswer": {
         "type": "object",
         "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
@@ -25258,6 +25695,17 @@
                   ],
                   "description": "The publisher a script's request was refused for, or `seren-private-models` for a refused model call."
                 },
+                "query_diagnostic": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/QueryDiagnostic",
+                      "description": "A SQL parser position or SQLSTATE, without SQL or database error text."
+                    }
+                  ]
+                },
                 "reference": {
                   "type": "string",
                   "description": "A short reference to quote to Seren support for this problem."
@@ -25273,13 +25721,24 @@
                     }
                   ]
                 },
+                "resolution": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProblemResolution",
+                      "description": "Why this problem closed, when a reason was recorded."
+                    }
+                  ]
+                },
                 "resolved_at": {
                   "type": [
                     "string",
                     "null"
                   ],
                   "format": "date-time",
-                  "description": "When a later run got past this problem."
+                  "description": "When this problem closed."
                 },
                 "script_error_output": {
                   "type": [
@@ -26590,6 +27049,13 @@
                     "null"
                   ],
                   "description": "The name the hire was given; null for the single hire of a template\nthat allows one."
+                },
+                "sponsor": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The company's handle when this Employee was hired through a company's\nlink; null otherwise."
                 }
               }
             }
@@ -28055,8 +28521,15 @@
           "lookalike_check": {
             "type": "boolean"
           },
+          "origin": {
+            "type": "string",
+            "description": "Origin for a company's link, when applicable."
+          },
           "punycode_host": {
             "type": "string"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/ManagedAgentWebsitePurpose"
           },
           "read_only": {
             "type": "boolean"
@@ -28130,8 +28603,15 @@
           "lookalike_check": {
             "type": "boolean"
           },
+          "origin": {
+            "type": "string",
+            "description": "Origin for a company's link, when applicable."
+          },
           "punycode_host": {
             "type": "string"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/ManagedAgentWebsitePurpose"
           },
           "read_only": {
             "type": "boolean"
@@ -30839,6 +31319,17 @@
             ],
             "description": "The publisher a script's request was refused for, or `seren-private-models` for a refused model call."
           },
+          "query_diagnostic": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/QueryDiagnostic",
+                "description": "A SQL parser position or SQLSTATE, without SQL or database error text."
+              }
+            ]
+          },
           "reference": {
             "type": "string",
             "description": "A short reference to quote to Seren support for this problem."
@@ -30854,13 +31345,24 @@
               }
             ]
           },
+          "resolution": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProblemResolution",
+                "description": "Why this problem closed, when a reason was recorded."
+              }
+            ]
+          },
           "resolved_at": {
             "type": [
               "string",
               "null"
             ],
             "format": "date-time",
-            "description": "When a later run got past this problem."
+            "description": "When this problem closed."
           },
           "script_error_output": {
             "type": [
@@ -31012,6 +31514,22 @@
             },
             "description": "The hire's add-ons, oldest first. Only the person who hired it sees this. Absent when\nadd-ons are not available for the hire; empty when they are and none has a version."
           },
+          "chat_rank": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "One-based order across the hirer's own hires: pinned hires first, oldest pin first;\nunpinned hires by chats_30d descending, latest conversation\nactivity descending (null last), creation descending, then ID ascending. Only the hirer sees it."
+          },
+          "chats_30d": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Hirer's messages in the past 30 days from web chat, WebSocket chat, shared person\nchannels (including Slack and Teams), dedicated Slack apps, and email replies.\nExcludes SDK/API, webhook, scheduled, automatic and system messages. Only the hirer sees it."
+          },
           "connection": {
             "oneOf": [
               {
@@ -31103,6 +31621,14 @@
               }
             ]
           },
+          "pinned_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the hirer pinned this hire, or null when unpinned. Only the hirer sees it."
+          },
           "platform_managed": {
             "type": "boolean",
             "description": "Always true; distinguishes this view from an ordinary deployment summary."
@@ -31166,8 +31692,8 @@
         "type": "string",
         "enum": [
           "mail_connection_revoked",
-          "execution_recovery",
-          "script_failure_limit"
+          "script_failure_limit",
+          "execution_recovery"
         ]
       },
       "ManagedAgentPrivateOutputPolicy": {
@@ -34554,6 +35080,10 @@
             },
             "description": "Publisher operations the hired copy's skill scripts may call. Each\ngrant's publisher must be declared as a `seren_publisher` connector in\na bundle skill spec, an asset whose path ends in `skill.spec.yaml`, for\nexample at the bundle root:\n`skill: template` followed by `connectors:` with an entry\n`daytona: {kind: seren_publisher, publisher: daytona}` per publisher.\nA root `skill.spec.yaml` also requires the root `SKILL.md`, if present,\nto have YAML frontmatter with `name` and `description` and a top-level\n`# ` heading."
           },
+          "sponsor_links": {
+            "type": "boolean",
+            "description": "Whether a managed agent may be hired through a company's link."
+          },
           "stage_counts": {
             "type": "array",
             "items": {
@@ -34574,6 +35104,17 @@
               "$ref": "#/components/schemas/StorePasswordRule"
             },
             "description": "Per-store password generation rules and form selectors for protected browser password changes."
+          },
+          "voice": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ManagedAgentTemplateVoice",
+                "description": "Optional live voice settings for every hired managed agent."
+              }
+            ]
           },
           "workload_egress": {
             "type": "boolean",
@@ -36040,6 +36581,23 @@
           }
         }
       },
+      "ManagedAgentTemplateVoice": {
+        "type": "object",
+        "description": "Live voice offered by a managed agent release.",
+        "required": [
+          "model_id",
+          "voice"
+        ],
+        "properties": {
+          "model_id": {
+            "type": "string"
+          },
+          "voice": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "ManagedAgentTemplateWhy": {
         "type": "object",
         "description": "The section of an Employee's public page headed \"Why {name}\".",
@@ -36430,6 +36988,13 @@
             "type": "string"
           }
         }
+      },
+      "ManagedAgentWebsitePurpose": {
+        "type": "string",
+        "description": "The permission a website confirmation grants when it differs from browser reading.",
+        "enum": [
+          "company_origin"
+        ]
       },
       "ManagedAgentWorkAcceptance": {
         "type": "object",
@@ -37922,6 +38487,13 @@
               "null"
             ],
             "description": "The name the hire was given; null for the single hire of a template\nthat allows one."
+          },
+          "sponsor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The company's handle when this Employee was hired through a company's\nlink; null otherwise."
           }
         }
       },
@@ -38421,6 +38993,25 @@
         },
         "additionalProperties": false
       },
+      "PendingSponsorSettings": {
+        "type": "object",
+        "required": [
+          "status",
+          "confirmation_ids"
+        ],
+        "properties": {
+          "confirmation_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "status": {
+            "$ref": "#/components/schemas/SponsorSettingsWriteStatus"
+          }
+        }
+      },
       "PlaidAccount": {
         "type": "object",
         "description": "One account of a connected Item, as Plaid names it.",
@@ -38588,6 +39179,14 @@
           "seren",
           "upstream",
           "unknown"
+        ]
+      },
+      "ProblemResolution": {
+        "type": "string",
+        "description": "Why a managed agent problem closed. Historical closures can have no recorded reason.",
+        "enum": [
+          "passed",
+          "no_hire_on_revision"
         ]
       },
       "Pronouns": {
@@ -39400,6 +39999,55 @@
         },
         "additionalProperties": false
       },
+      "QueryDiagnostic": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "line",
+              "column",
+              "kind"
+            ],
+            "properties": {
+              "column": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "position"
+                ]
+              },
+              "line": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "code",
+              "kind"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "sqlstate"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "SQL diagnostics contain only a parser position or a PostgreSQL SQLSTATE."
+      },
       "QueuePhase": {
         "type": "string",
         "enum": [
@@ -40191,6 +40839,13 @@
         },
         "additionalProperties": false
       },
+      "RunModelKeyPurpose": {
+        "type": "string",
+        "description": "The optional purpose of a run-bound model key.",
+        "enum": [
+          "voice"
+        ]
+      },
       "RunModelRoute": {
         "oneOf": [
           {
@@ -40406,6 +41061,24 @@
           "failure_report"
         ]
       },
+      "ScriptIdentity": {
+        "type": "object",
+        "description": "A script operation identified by its bundle path and first argument.",
+        "required": [
+          "path",
+          "first_argument_digest"
+        ],
+        "properties": {
+          "first_argument_digest": {
+            "type": "string",
+            "description": "SHA-256 of the JSON encoding of the optional first argument."
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "ScriptRequestReport": {
         "oneOf": [
           {
@@ -40446,8 +41119,28 @@
               "publisher": {
                 "type": "string"
               },
+              "query_diagnostic": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/QueryDiagnostic"
+                  }
+                ]
+              },
               "request": {
                 "type": "string"
+              },
+              "script_identity": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ScriptIdentity"
+                  }
+                ]
               },
               "status": {
                 "type": [
@@ -40481,6 +41174,45 @@
               },
               "publisher": {
                 "type": "string"
+              },
+              "request": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "script_identity": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ScriptIdentity"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A script exited zero. Recovery also requires its run to complete.",
+            "required": [
+              "execution_id",
+              "script_identity",
+              "outcome"
+            ],
+            "properties": {
+              "execution_id": {
+                "type": "string"
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "completed_script"
+                ]
+              },
+              "script_identity": {
+                "$ref": "#/components/schemas/ScriptIdentity"
               }
             }
           },
@@ -40522,6 +41254,16 @@
               },
               "script": {
                 "type": "string"
+              },
+              "script_identity": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ScriptIdentity"
+                  }
+                ]
               }
             }
           }
@@ -41518,6 +42260,340 @@
           "pl",
           "ja"
         ]
+      },
+      "SponsorCalendarPublisher": {
+        "type": "string",
+        "enum": [
+          "google-calendar",
+          "microsoft-calendar"
+        ]
+      },
+      "SponsorContact": {
+        "type": "object",
+        "required": [
+          "name",
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "$ref": "#/components/schemas/Email"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SponsorEntryPoint": {
+        "type": "string",
+        "description": "Entry point where a managed agent was hired through a company's link.",
+        "enum": [
+          "window",
+          "page",
+          "mcp"
+        ]
+      },
+      "SponsorMeeting": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "url",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "link"
+                ]
+              },
+              "url": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "publisher",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "calendar"
+                ]
+              },
+              "publisher": {
+                "$ref": "#/components/schemas/SponsorCalendarPublisher"
+              }
+            }
+          }
+        ]
+      },
+      "SponsorPublicTopic": {
+        "type": "object",
+        "required": [
+          "key",
+          "title"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SponsorPublicView": {
+        "type": "object",
+        "required": [
+          "handle",
+          "name",
+          "allowed_origins",
+          "privacy_notice_url",
+          "brief_recipients_line",
+          "voice",
+          "topics"
+        ],
+        "properties": {
+          "allowed_origins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "brief_recipients_line": {
+            "type": "string"
+          },
+          "handle": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "privacy_notice_url": {
+            "type": "string"
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SponsorPublicTopic"
+            }
+          },
+          "voice": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SponsorReviewPublisher": {
+        "type": "string",
+        "enum": [
+          "notion-byok",
+          "google-drive",
+          "google-docs",
+          "microsoft-sharepoint",
+          "granola"
+        ]
+      },
+      "SponsorReviewSource": {
+        "type": "object",
+        "required": [
+          "publisher",
+          "location"
+        ],
+        "properties": {
+          "location": {
+            "type": "string"
+          },
+          "publisher": {
+            "$ref": "#/components/schemas/SponsorReviewPublisher"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SponsorSettings": {
+        "type": "object",
+        "required": [
+          "allowed_origins",
+          "privacy_notice_url",
+          "brief_recipients_line",
+          "voice_enabled",
+          "claim_check_publishers",
+          "review_sources",
+          "topics"
+        ],
+        "properties": {
+          "allowed_origins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "brief_recipients_line": {
+            "type": "string"
+          },
+          "claim_check_publishers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "knowledge_domain_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "privacy_notice_url": {
+            "type": "string"
+          },
+          "review_sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SponsorReviewSource"
+            }
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SponsorTopic"
+            }
+          },
+          "voice_enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SponsorSettingsView": {
+        "type": "object",
+        "required": [
+          "revision",
+          "settings"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/SponsorSettings"
+          }
+        }
+      },
+      "SponsorSettingsWriteRequest": {
+        "type": "object",
+        "required": [
+          "allowed_origins",
+          "privacy_notice_url",
+          "brief_recipients_line",
+          "voice_enabled",
+          "claim_check_publishers",
+          "review_sources",
+          "topics"
+        ],
+        "properties": {
+          "allowed_origins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "brief_recipients_line": {
+            "type": "string"
+          },
+          "claim_check_publishers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "execution_id": {
+            "type": "string"
+          },
+          "knowledge_domain_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "privacy_notice_url": {
+            "type": "string"
+          },
+          "review_sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SponsorReviewSource"
+            }
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SponsorTopic"
+            }
+          },
+          "voice_enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SponsorSettingsWriteResponse": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SponsorSettingsView"
+          },
+          {
+            "$ref": "#/components/schemas/PendingSponsorSettings"
+          }
+        ]
+      },
+      "SponsorSettingsWriteStatus": {
+        "type": "string",
+        "enum": [
+          "pending_confirmation"
+        ]
+      },
+      "SponsorTopic": {
+        "type": "object",
+        "required": [
+          "key",
+          "title",
+          "specialist",
+          "fallback",
+          "response_target_minutes",
+          "meeting"
+        ],
+        "properties": {
+          "fallback": {
+            "$ref": "#/components/schemas/SponsorContact"
+          },
+          "key": {
+            "type": "string"
+          },
+          "meeting": {
+            "$ref": "#/components/schemas/SponsorMeeting"
+          },
+          "response_target_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "specialist": {
+            "$ref": "#/components/schemas/SponsorContact"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "StandingDecisionAnswer": {
         "type": "object",
@@ -42607,6 +43683,7 @@
           "superseded",
           "deployment_unavailable",
           "invalid_material",
+          "connection_reconnect_required",
           "template_suspended",
           "internal"
         ]

@@ -371,7 +371,13 @@ impl ManagedAgentMcpServer {
         self
     }
 
-    fn report_visit(&self, extensions: &Extensions, template_slug: &str, kind: &'static str) {
+    fn report_visit(
+        &self,
+        extensions: &Extensions,
+        template_slug: &str,
+        kind: &'static str,
+        sponsor: Option<&str>,
+    ) {
         let Some(token) = self.visits_token.clone() else {
             return;
         };
@@ -380,13 +386,17 @@ impl ManagedAgentMcpServer {
         };
         let http = self.http.clone();
         let url = format!("{}/visits", self.api_base_url);
-        let body = json!({"events": [{
+        let mut event = json!({
             "user_id": user_id,
             "template_slug": template_slug,
             "kind": kind,
             "source": "mcp",
             "occurred_at": jiff::Timestamp::now().to_string(),
-        }]});
+        });
+        if let Some(sponsor) = sponsor {
+            event["sponsor"] = json!(sponsor);
+        }
+        let body = json!({"events": [event]});
         tokio::spawn(async move {
             let _ = http.post(url).bearer_auth(token).json(&body).send().await;
         });
@@ -523,7 +533,7 @@ impl ManagedAgentMcpServer {
             .with_title("Get a report"),
             Tool::new(
                 HIRE,
-                format!("Hire {name}. Call only after the user approves the catalog's running costs and service fees. mail_and_files requires provider and oauth_connection_id; mail_read accepts both or neither; sign_in_only accepts neither. Templates allowing several hires require hire_name."),
+                format!("Hire {name}. Call only after the user approves the catalog's running costs and service fees. mail_and_files requires provider and oauth_connection_id; mail_read accepts both or neither; sign_in_only accepts neither. Templates allowing several hires require hire_name unless you hire through a company's link with sponsor (omit hire_name when sponsor is set)."),
                 object_schema(serde_json::to_value(schemars::schema_for!(HireArguments))
                     .expect("the hire argument schema is JSON")),
             )
@@ -573,7 +583,17 @@ impl ManagedAgentMcpServer {
         bearer: &str,
         extensions: &Extensions,
     ) -> Result<CallToolResponse, McpError> {
-        self.report_visit(extensions, Self::template_slug(listing)?, "hire_click");
+        let visit_sponsor = arguments
+            .get("sponsor")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|handle| !handle.is_empty());
+        self.report_visit(
+            extensions,
+            Self::template_slug(listing)?,
+            "hire_click",
+            visit_sponsor,
+        );
         if arguments.get("confirm").and_then(Value::as_bool) != Some(true) {
             return Ok(text_result(not_hired_text(listing)));
         }
@@ -617,25 +637,47 @@ impl ManagedAgentMcpServer {
             _ => {}
         }
         use seren::ManagedAgentTemplateHiresPerEmployer::{Many, One};
-        let named_hire = match requirements.hires_per_employer {
-            Many => {
-                let name = request.hire_name.as_deref().unwrap_or_default().trim();
-                if name.is_empty() || name.chars().count() > 60 {
-                    return Err(McpError::invalid_params(
-                        "hire_name must contain 1 to 60 characters for this Employee",
-                        None,
-                    ));
-                }
-                request.hire_name = Some(name.to_string());
-                true
-            }
-            One if request.hire_name.is_some() => {
+        let named_hire = if let Some(raw_sponsor) = request.sponsor.take() {
+            if request.hire_name.is_some() {
                 return Err(McpError::invalid_params(
-                    "This Employee does not accept hire_name",
+                    "Omit hire_name when hiring through a company's link.",
                     None,
                 ));
             }
-            One => false,
+            let sponsor = raw_sponsor.trim();
+            if sponsor.is_empty() {
+                return Err(McpError::invalid_params("sponsor must not be empty", None));
+            }
+            request.sponsor = Some(sponsor.to_string());
+            request.entry_point = Some(seren::SponsorEntryPoint::Mcp);
+            true
+        } else {
+            if request.entry_point.is_some() {
+                return Err(McpError::invalid_params(
+                    "entry_point is accepted only when hiring through a company's link.",
+                    None,
+                ));
+            }
+            match requirements.hires_per_employer {
+                Many => {
+                    let name = request.hire_name.as_deref().unwrap_or_default().trim();
+                    if name.is_empty() || name.chars().count() > 60 {
+                        return Err(McpError::invalid_params(
+                            "hire_name must contain 1 to 60 characters for this Employee",
+                            None,
+                        ));
+                    }
+                    request.hire_name = Some(name.to_string());
+                    true
+                }
+                One if request.hire_name.is_some() => {
+                    return Err(McpError::invalid_params(
+                        "This Employee does not accept hire_name",
+                        None,
+                    ));
+                }
+                One => false,
+            }
         };
         if !named_hire && !self.my_hires(listing, bearer).await?.is_empty() {
             return Ok(text_result("Hired. Ask again and I'll start."));
@@ -1023,6 +1065,7 @@ impl ServerHandler for ManagedAgentMcpServer {
             &context.extensions,
             Self::template_slug(&listing)?,
             "page_view",
+            None,
         );
         Ok(ListToolsResult::with_all_items(Self::tools(&listing)?))
     }
@@ -1665,6 +1708,211 @@ mod tests {
             .unwrap();
         let payload: Value = serde_json::from_slice(&posted.body).unwrap();
         assert!(payload.get("confirm").is_none());
+    }
+
+    #[tokio::test]
+    async fn hire_with_a_company_link_sends_no_hire_name() {
+        use std::time::Duration;
+        use wiremock::matchers::header;
+
+        let mut listing = listing();
+        listing["hires_per_employer"] = json!("many");
+        let tools = ManagedAgentMcpServer::tools(&listing).unwrap();
+        let hire_tool = serde_json::to_value(
+            tools
+                .iter()
+                .find(|tool| tool.name == HIRE)
+                .expect("hire tool"),
+        )
+        .unwrap();
+        assert!(
+            hire_tool["description"]
+                .as_str()
+                .unwrap()
+                .contains("hire through a company's link")
+        );
+        assert!(
+            hire_tool["inputSchema"]["properties"]
+                .get("sponsor")
+                .is_some()
+        );
+
+        let core = MockServer::start().await;
+        catalog(&core, &listing).await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/publishers/seren-agent/templates/alina-golub/hires/mine",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(
+                json!({"data": [{"deployment_id": Uuid::new_v4(), "hire_name": "Other hire"}]}),
+            ))
+            .mount(&core)
+            .await;
+        let user_id = Uuid::new_v4();
+        Mock::given(method("POST"))
+            .and(path("/visits"))
+            .and(header("authorization", "Bearer test-visits-pass"))
+            .and(body_partial_json(json!({"events": [{
+                "user_id": user_id,
+                "template_slug": "alina-golub",
+                "kind": "hire_click",
+                "source": "mcp",
+                "sponsor": "example-co",
+            }]})))
+            .respond_with(ResponseTemplate::new(202))
+            .expect(1)
+            .mount(&core)
+            .await;
+        Mock::given(method("POST"))
+            .and(path(
+                "/publishers/seren-agent/templates/alina-golub/deployments",
+            ))
+            .and(body_partial_json(json!({
+                "timezone": "UTC",
+                "sponsor": "example-co",
+                "entry_point": "mcp",
+            })))
+            .respond_with(ResponseTemplate::new(201).set_body_json(json!({"data": {}})))
+            .expect(1)
+            .mount(&core)
+            .await;
+
+        let request = axum::http::Request::builder()
+            .uri("/employees/alina-golub")
+            .header(axum::http::header::AUTHORIZATION, "Bearer upstream-access")
+            .header("x-read-only", "false")
+            .header("x-user-id", user_id.to_string())
+            .body(())
+            .unwrap();
+        let mut ext = Extensions::default();
+        ext.insert(request.into_parts().0);
+
+        let server = ManagedAgentMcpServer::new(&core.uri(), reqwest::Client::new())
+            .with_visits_token(Some("test-visits-pass".to_string()));
+        let response = server
+            .dispatch_tool(
+                HIRE,
+                arguments(json!({"confirm": true, "timezone": "UTC", "sponsor": "example-co"})),
+                &ext,
+            )
+            .await
+            .unwrap();
+        assert!(response_text(response).starts_with("Hired."));
+
+        let posted_deployment = core
+            .received_requests()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|request| {
+                request.method.as_str() == "POST"
+                    && request.url.path()
+                        == "/publishers/seren-agent/templates/alina-golub/deployments"
+            })
+            .unwrap();
+        let payload: Value = serde_json::from_slice(&posted_deployment.body).unwrap();
+        assert_eq!(payload["sponsor"], json!("example-co"));
+        assert_eq!(payload["entry_point"], json!("mcp"));
+        assert!(payload.get("hire_name").is_none());
+        assert!(payload.get("confirm").is_none());
+
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let requests = core.received_requests().await.unwrap();
+                if let Some(visit) = requests.iter().find(|r| r.url.path() == "/visits") {
+                    let body: Value = visit.body_json().unwrap();
+                    assert_eq!(body["events"][0]["sponsor"], json!("example-co"));
+                    assert_eq!(body["events"][0]["kind"], json!("hire_click"));
+                    assert_eq!(body["events"][0]["source"], json!("mcp"));
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("visit with sponsor must arrive promptly");
+        core.verify().await;
+
+        // Caller-supplied entry_point is always normalized to mcp when hiring through a link.
+        let override_core = MockServer::start().await;
+        catalog(&override_core, &listing).await;
+        Mock::given(method("POST"))
+            .and(path(
+                "/publishers/seren-agent/templates/alina-golub/deployments",
+            ))
+            .and(body_partial_json(json!({
+                "timezone": "UTC",
+                "sponsor": "example-co",
+                "entry_point": "mcp",
+            })))
+            .respond_with(ResponseTemplate::new(201).set_body_json(json!({"data": {}})))
+            .expect(1)
+            .mount(&override_core)
+            .await;
+        let override_server =
+            ManagedAgentMcpServer::new(&override_core.uri(), reqwest::Client::new());
+        let response = override_server
+            .dispatch_tool(
+                HIRE,
+                arguments(json!({
+                    "confirm": true,
+                    "timezone": "UTC",
+                    "sponsor": "example-co",
+                    "entry_point": "window",
+                })),
+                &extensions(false),
+            )
+            .await
+            .unwrap();
+        assert!(response_text(response).starts_with("Hired."));
+        let override_post = override_core
+            .received_requests()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|request| request.method.as_str() == "POST")
+            .unwrap();
+        let override_payload: Value = serde_json::from_slice(&override_post.body).unwrap();
+        assert_eq!(override_payload["entry_point"], json!("mcp"));
+        assert!(override_payload.get("hire_name").is_none());
+        override_core.verify().await;
+
+        // Refusals: sponsor with hire_name, blank sponsor, and entry_point without sponsor.
+        let refused_core = MockServer::start().await;
+        let refused_server =
+            ManagedAgentMcpServer::new(&refused_core.uri(), reqwest::Client::new());
+        for (hires_per_employer, input) in [
+            (
+                "many",
+                json!({"confirm": true, "timezone": "UTC", "sponsor": "example-co", "hire_name": "Research"}),
+            ),
+            (
+                "one",
+                json!({"confirm": true, "timezone": "UTC", "sponsor": "example-co", "hire_name": "Research"}),
+            ),
+            (
+                "many",
+                json!({"confirm": true, "timezone": "UTC", "sponsor": "   "}),
+            ),
+            (
+                "one",
+                json!({"confirm": true, "timezone": "UTC", "entry_point": "window"}),
+            ),
+        ] {
+            let mut listing = listing.clone();
+            listing["hires_per_employer"] = json!(hires_per_employer);
+            let error = refused_server
+                .hire(
+                    &listing,
+                    &arguments(input),
+                    "Bearer upstream-access",
+                    &extensions(false),
+                )
+                .await
+                .unwrap_err();
+            assert_eq!(error.code, ErrorCode::INVALID_PARAMS);
+        }
+        assert_no_posts(&refused_core).await;
     }
 
     #[tokio::test]
