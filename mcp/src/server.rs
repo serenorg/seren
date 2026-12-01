@@ -3300,6 +3300,16 @@ pub struct UpdateSerenAgentTemplateModelParams {
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct SetSerenAgentTemplateModelCredentialsParams {
+    /// The Owner organization that publishes the Employee.
+    pub organization_id: Uuid,
+    /// The Employee template's slug.
+    pub slug: String,
+    pub request: seren::SetOwnerTemplateModelCredentials,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateOwnerModelGrantParams {
     /// The Owner organization that publishes the Employee.
     pub organization_id: Uuid,
@@ -19068,6 +19078,79 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
+        description = "Read the Owner model credentials attached to this Employee, in failover order. Requires the publishing organization's Owner.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_seren_agent_template_model_credentials(
+        &self,
+        Parameters(params): Parameters<OwnerTemplateModelParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .get_owner_template_model_credentials(&params.organization_id, &params.slug)
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "Attach the organization's connected ChatGPT sign-ins to this Employee in failover order, by oauth_connection_id from start_chatgpt_sign_in and get_chatgpt_sign_in. Never send a key or password. Replaces the whole list and applies to existing hires at once. Requires the publishing organization's Owner.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn set_seren_agent_template_model_credentials(
+        &self,
+        Parameters(params): Parameters<SetSerenAgentTemplateModelCredentialsParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_writes_allowed(&extensions)?;
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .put_owner_template_model_credentials(
+                &params.organization_id,
+                &params.slug,
+                &params.request,
+            )
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "Detach all Owner model credentials from this Employee so hires fall back to the Employee's fallback model. Repeating this request succeeds. Requires the publishing organization's Owner.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn detach_seren_agent_template_model_credentials(
+        &self,
+        Parameters(params): Parameters<OwnerTemplateModelParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_writes_allowed(&extensions)?;
+        ensure_managed_agent_owner_credential(&extensions)?;
+        self.api_client(&extensions)?
+            .delete_owner_template_model_credentials(&params.organization_id, &params.slug)
+            .into_mcp_result()
+            .await?;
+        let payload = serde_json::json!({
+            "detached": true,
+            "slug": params.slug,
+        });
+        Ok(CallToolResult::success(vec![json_content(&payload)?]))
+    }
+
+    #[tool(
         description = "List the Employers allowed to run an Employee on the Owner's own model keys or ChatGPT sign-in, with each grant's state and daily and monthly caps in USD atomic units (1,000,000 = $1; null is unlimited). Requires the publishing organization's Owner.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -31440,6 +31523,9 @@ pub(crate) mod tests {
             ("get_chatgpt_sign_in", true),
             ("get_seren_agent_template_model", true),
             ("update_seren_agent_template_model", false),
+            ("get_seren_agent_template_model_credentials", true),
+            ("set_seren_agent_template_model_credentials", false),
+            ("detach_seren_agent_template_model_credentials", false),
             ("list_owner_model_grants", true),
             ("update_owner_model_grant", false),
             ("get_owner_model_budget", true),
@@ -31542,6 +31628,8 @@ pub(crate) mod tests {
             ("list_seren_agent_held_releases", false),
             ("approve_seren_agent_held_release", true),
             ("refuse_seren_agent_held_release", false),
+            ("set_seren_agent_template_model_credentials", true),
+            ("detach_seren_agent_template_model_credentials", true),
         ] {
             let tool = tools
                 .iter()
@@ -31594,6 +31682,241 @@ pub(crate) mod tests {
     fn template_catalog_result_json(result: CallToolResult) -> Value {
         let result = serde_json::to_value(result).unwrap();
         serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn get_seren_agent_template_model_credentials_reads_owner_credentials() {
+        use wiremock::matchers::{header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let organization_id = Uuid::new_v4();
+        let template_id = Uuid::new_v4();
+        let oauth_connection_id = Uuid::new_v4();
+        let created_by_user_id = Uuid::new_v4();
+        let proxy = MockServer::start().await;
+        let response = serde_json::json!({
+            "data": {
+                "template_id": template_id,
+                "credentials": [{
+                    "name": "seren-llm-codex",
+                    "method": "chatgpt_subscription",
+                    "oauth_connection_id": oauth_connection_id,
+                    "created_by_user_id": created_by_user_id,
+                    "created_at": "2026-11-27T00:00:00Z",
+                    "updated_at": "2026-11-27T00:00:00Z"
+                }]
+            }
+        });
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/organizations/{organization_id}/templates/anya/model-credentials"
+            )))
+            .and(header("authorization", "Bearer test-key"))
+            .and(|request: &wiremock::Request| request.body.is_empty())
+            .respond_with(ResponseTemplate::new(200).set_body_json(&response))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+
+        let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+        let agent_extensions = extensions_with_headers_and_auth_context(
+            &[],
+            crate::SerenRequestAuthContext {
+                user_id: Uuid::new_v4(),
+                email: None,
+                credential: crate::SerenRequestCredential::AgentApiKey {
+                    api_key_id: None,
+                    agent_identity_id: Some(Uuid::new_v4()),
+                },
+            },
+        );
+        assert!(
+            server
+                .get_seren_agent_template_model_credentials(
+                    Parameters(OwnerTemplateModelParams {
+                        organization_id,
+                        slug: "anya".into(),
+                    }),
+                    agent_extensions,
+                )
+                .await
+                .is_err()
+        );
+        let result = server
+            .get_seren_agent_template_model_credentials(
+                Parameters(OwnerTemplateModelParams {
+                    organization_id,
+                    slug: "anya".into(),
+                }),
+                extensions_with_headers(&[]),
+            )
+            .await
+            .unwrap();
+        assert!(!result.is_error.unwrap_or(false));
+        assert_eq!(template_catalog_result_json(result), response);
+        proxy.verify().await;
+    }
+
+    #[tokio::test]
+    async fn set_seren_agent_template_model_credentials_sends_ordered_credentials() {
+        use wiremock::matchers::{body_json, header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let organization_id = Uuid::new_v4();
+        let template_id = Uuid::new_v4();
+        let oauth_connection_id = Uuid::new_v4();
+        let created_by_user_id = Uuid::new_v4();
+        let proxy = MockServer::start().await;
+        let request = serde_json::json!({
+            "credentials": [{
+                "method": "chatgpt_subscription",
+                "oauth_connection_id": oauth_connection_id,
+                "name": "seren-llm-codex"
+            }]
+        });
+        let response = serde_json::json!({
+            "data": {
+                "template_id": template_id,
+                "credentials": [{
+                    "name": "seren-llm-codex",
+                    "method": "chatgpt_subscription",
+                    "oauth_connection_id": oauth_connection_id,
+                    "created_by_user_id": created_by_user_id,
+                    "created_at": "2026-11-27T00:00:00Z",
+                    "updated_at": "2026-11-27T00:00:00Z"
+                }]
+            }
+        });
+        Mock::given(method("PUT"))
+            .and(path(format!(
+                "/organizations/{organization_id}/templates/anya/model-credentials"
+            )))
+            .and(header("authorization", "Bearer test-key"))
+            .and(body_json(&request))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&response))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+
+        let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+        let params: SetSerenAgentTemplateModelCredentialsParams =
+            serde_json::from_value(serde_json::json!({
+                "organization_id": organization_id,
+                "slug": "anya",
+                "request": request
+            }))
+            .unwrap();
+        let read_only_error = server
+            .set_seren_agent_template_model_credentials(
+                Parameters(serde_json::from_value(serde_json::to_value(&params).unwrap()).unwrap()),
+                extensions_with_headers(&[("x-read-only", "true")]),
+            )
+            .await
+            .unwrap_err();
+        assert!(read_only_error.message.contains("Read-only mode"));
+        let agent_extensions = extensions_with_headers_and_auth_context(
+            &[],
+            crate::SerenRequestAuthContext {
+                user_id: Uuid::new_v4(),
+                email: None,
+                credential: crate::SerenRequestCredential::AgentApiKey {
+                    api_key_id: None,
+                    agent_identity_id: Some(Uuid::new_v4()),
+                },
+            },
+        );
+        assert!(
+            server
+                .set_seren_agent_template_model_credentials(
+                    Parameters(
+                        serde_json::from_value(serde_json::to_value(&params).unwrap()).unwrap()
+                    ),
+                    agent_extensions,
+                )
+                .await
+                .is_err()
+        );
+        let result = server
+            .set_seren_agent_template_model_credentials(
+                Parameters(params),
+                extensions_with_headers(&[]),
+            )
+            .await
+            .unwrap();
+        assert!(!result.is_error.unwrap_or(false));
+        assert_eq!(template_catalog_result_json(result), response);
+        proxy.verify().await;
+    }
+
+    #[tokio::test]
+    async fn detach_seren_agent_template_model_credentials_deletes_and_returns_slug() {
+        use wiremock::matchers::{header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let organization_id = Uuid::new_v4();
+        let proxy = MockServer::start().await;
+        Mock::given(method("DELETE"))
+            .and(path(format!(
+                "/organizations/{organization_id}/templates/anya/model-credentials"
+            )))
+            .and(header("authorization", "Bearer test-key"))
+            .and(|request: &wiremock::Request| request.body.is_empty())
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+
+        let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+        let read_only_error = server
+            .detach_seren_agent_template_model_credentials(
+                Parameters(OwnerTemplateModelParams {
+                    organization_id,
+                    slug: "anya".into(),
+                }),
+                extensions_with_headers(&[("x-read-only", "true")]),
+            )
+            .await
+            .unwrap_err();
+        assert!(read_only_error.message.contains("Read-only mode"));
+        let agent_extensions = extensions_with_headers_and_auth_context(
+            &[],
+            crate::SerenRequestAuthContext {
+                user_id: Uuid::new_v4(),
+                email: None,
+                credential: crate::SerenRequestCredential::AgentApiKey {
+                    api_key_id: None,
+                    agent_identity_id: Some(Uuid::new_v4()),
+                },
+            },
+        );
+        assert!(
+            server
+                .detach_seren_agent_template_model_credentials(
+                    Parameters(OwnerTemplateModelParams {
+                        organization_id,
+                        slug: "anya".into(),
+                    }),
+                    agent_extensions,
+                )
+                .await
+                .is_err()
+        );
+        let result = server
+            .detach_seren_agent_template_model_credentials(
+                Parameters(OwnerTemplateModelParams {
+                    organization_id,
+                    slug: "anya".into(),
+                }),
+                extensions_with_headers(&[]),
+            )
+            .await
+            .unwrap();
+        assert!(!result.is_error.unwrap_or(false));
+        assert_eq!(
+            template_catalog_result_json(result),
+            serde_json::json!({"detached": true, "slug": "anya"})
+        );
+        proxy.verify().await;
     }
 
     fn fee_tool_measurement_fixture() -> Value {
