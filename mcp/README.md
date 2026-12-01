@@ -29,6 +29,16 @@ These read-only tools require the selling organization's Owner or Admin.
 | `get_organization_analytics_customers` | Customer and usage counts by day and product |
 | `get_organization_analytics_visits` | Employee visits, hire funnel and sources; unavailable numbers are null, never zero |
 
+## Publisher management
+
+Alongside `create_publisher`, `update_publisher`, `update_publisher_pricing`, and `upload_publisher_logo`, organizations can list, delete, and inspect earnings for their own publishers:
+
+| Tool | Purpose |
+|------|---------|
+| `list_organization_publishers` | List the publishers your organization owns, active or switched off, with their slugs, prices and endpoints |
+| `delete_publisher` | Delete one of your organization's publishers (blocked in read-only mode; confirm with your user first or pause with `update_publisher` `is_active: false`) |
+| `get_publisher_earnings` | Read what one of your organization's publishers has earned from calls, per asset (separate from Employee earnings in `get_organization_earnings`) |
+
 ## Publisher caller identity
 
 Publisher owners can set `forward_caller_identity: true` on `create_publisher` or `update_publisher` to share stable, opaque organization and user identifiers with their upstream in `X-Seren-Caller-Organization-Id` and `X-Seren-Caller-User-Id`. The setting defaults to off. Omit it from an update to retain the current setting, or send `false` to disable it.
