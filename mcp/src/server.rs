@@ -3054,6 +3054,22 @@ pub struct SetSerenAgentTemplateIntroVideoPosterParams {
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct ReorderSerenAgentTemplateIntroVideosParams {
+    pub organization_id: Uuid,
+    pub slug: String,
+    pub request: seren::PutIntroVideoOrder,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeleteSerenAgentTemplateIntroVideoByIdParams {
+    pub organization_id: Uuid,
+    pub slug: String,
+    pub video_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateSerenAgentTemplateProfileParams {
     pub organization_id: Uuid,
     pub slug: String,
@@ -18334,7 +18350,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Start an Employee intro video upload. Returns upload_id, signed upload_url, method, exact headers and expires_at. Send exactly size_bytes to that URL using the returned method and headers, then call complete_seren_agent_template_intro_video_upload. Do not send video bytes in MCP. MP4/MOV (H.264 or HEVC) or WebM (VP9), portrait from 9:16 to 2:3 (width ÷ height 0.54 to 0.70, for example 1080 × 1920 or 1080 × 1620), 480-2160 pixels wide, 5-60 seconds, at most 250 MB. Sound and captions are optional; captions are drafted automatically, at a charge, when the video has speech. Replaces the draft and, on publication, the first live video (or adds if empty). Owner-admitted caption drafting may incur charges. Requires the publishing organization's built-in Owner with an unrestricted direct credential.",
+        description = "Start an Employee intro video upload. Returns upload_id, signed upload_url, method, exact headers and expires_at. Send exactly size_bytes to that URL using the returned method and headers, then call complete_seren_agent_template_intro_video_upload. Do not send video bytes in MCP. MP4/MOV (H.264 or HEVC) or WebM (VP9), portrait from 9:16 to 2:3 (width ÷ height 0.54 to 0.70, for example 1080 × 1920 or 1080 × 1620), 480-2160 pixels wide, 5-60 seconds, at most 250 MB. Sound and captions are optional; captions are drafted automatically, at a charge, when the video has speech. Replaces the draft and, on publication, the first live video (or adds if empty). Owner-admitted caption drafting may incur charges. Requires the publishing organization's built-in Owner with an unrestricted direct credential. Set request.placement to add another live video, up to five, or to replace a named one.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -18534,6 +18550,62 @@ API endpoint: {endpoint}",
         let response = self
             .api_client(&extensions)?
             .delete_managed_agent_template_intro_video(&params.organization_id, &params.slug)
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "Set the order of an Employee's live intro videos by listing every live video id exactly once (read them with get_seren_agent_template_intro_video). Requires the publishing organization's built-in Owner with an unrestricted direct credential.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn reorder_seren_agent_template_intro_videos(
+        &self,
+        Parameters(params): Parameters<ReorderSerenAgentTemplateIntroVideosParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_writes_allowed(&extensions)?;
+        ensure_template_media_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .put_managed_agent_template_intro_video_order(
+                &params.organization_id,
+                &params.slug,
+                &params.request,
+            )
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "Remove a selected live intro video by video_id (read live video ids with get_seren_agent_template_intro_video). Repeated removal succeeds. Requires the publishing organization's built-in Owner with an unrestricted direct credential.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn delete_seren_agent_template_intro_video_by_id(
+        &self,
+        Parameters(params): Parameters<DeleteSerenAgentTemplateIntroVideoByIdParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_writes_allowed(&extensions)?;
+        ensure_template_media_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .delete_managed_agent_template_intro_video_by_id(
+                &params.organization_id,
+                &params.slug,
+                &params.video_id,
+            )
             .into_mcp_result()
             .await?
             .into_inner();
@@ -45095,7 +45167,7 @@ pub(crate) mod tests {
 mod template_media_tests {
     use super::*;
 
-    const MEDIA_TOOLS: [(&str, bool); 10] = [
+    const MEDIA_TOOLS: [(&str, bool); 12] = [
         ("upload_seren_agent_template_avatar", false),
         ("delete_seren_agent_template_avatar", false),
         ("create_seren_agent_template_intro_video_upload", false),
@@ -45106,6 +45178,8 @@ mod template_media_tests {
         ("publish_seren_agent_template_intro_video", false),
         ("discard_seren_agent_template_intro_video_draft", false),
         ("delete_seren_agent_template_intro_video", false),
+        ("reorder_seren_agent_template_intro_videos", false),
+        ("delete_seren_agent_template_intro_video_by_id", false),
     ];
 
     #[test]
@@ -45147,6 +45221,10 @@ mod template_media_tests {
             params["request"] = json!({"vtt": "WEBVTT\n\n00:00.000 --> 00:02.000\nHello\n"});
         } else if name.ends_with("_poster") {
             params["request"] = json!({"at_ms": 1000});
+        } else if name.starts_with("reorder_") {
+            params["request"] = json!({"video_ids": [Uuid::from_u128(45), Uuid::from_u128(44)]});
+        } else if name.ends_with("_by_id") {
+            params["video_id"] = json!(Uuid::from_u128(44));
         }
         params
     }
@@ -45192,6 +45270,12 @@ mod template_media_tests {
             "delete_seren_agent_template_intro_video" => {
                 call!(delete_seren_agent_template_intro_video)
             }
+            "reorder_seren_agent_template_intro_videos" => {
+                call!(reorder_seren_agent_template_intro_videos)
+            }
+            "delete_seren_agent_template_intro_video_by_id" => {
+                call!(delete_seren_agent_template_intro_video_by_id)
+            }
             _ => panic!("unknown media tool {name}"),
         }
     }
@@ -45222,6 +45306,10 @@ mod template_media_tests {
                 ("DELETE", "/intro-video/draft".into())
             }
             "delete_seren_agent_template_intro_video" => ("DELETE", "/intro-video".into()),
+            "reorder_seren_agent_template_intro_videos" => ("PUT", "/intro-videos/order".into()),
+            "delete_seren_agent_template_intro_video_by_id" => {
+                ("DELETE", format!("/intro-videos/{}", Uuid::from_u128(44)))
+            }
             _ => panic!("unknown media tool {name}"),
         };
         (verb, format!("{base}{suffix}"))
@@ -45438,6 +45526,7 @@ mod template_media_tests {
             "5-60 seconds",
             "Sound and captions are optional",
             "Replaces the draft and, on publication, the first live video (or adds if empty)",
+            "Set request.placement to add another live video",
         ] {
             assert!(upload.contains(rule), "{rule}: {upload}");
         }
@@ -45726,5 +45815,80 @@ mod template_media_tests {
             proxy.verify().await;
             proxy.reset().await;
         }
+    }
+
+    #[tokio::test]
+    async fn reorder_seren_agent_template_intro_videos_sends_ordered_video_ids() {
+        let proxy = MockServer::start().await;
+        let server = SerenMcpServer::new("owner-key", &proxy.uri()).unwrap();
+        let organization_id = Uuid::from_u128(42);
+        let first_id = Uuid::from_u128(44);
+        let second_id = Uuid::from_u128(45);
+        let mut response = video_fixture("none", true);
+        let first = response["data"]["active"].clone();
+        let mut second = first.clone();
+        second["object_id"] = json!(second_id);
+        let mut ordered_second = second.clone();
+        ordered_second["position"] = json!(0);
+        let mut ordered_first = first.clone();
+        ordered_first["position"] = json!(1);
+        response["data"]["active"] = second;
+        response["data"]["videos"] = json!([ordered_second, ordered_first]);
+        Mock::given(method("PUT"))
+            .and(path(format!(
+                "/organizations/{organization_id}/templates/anya/intro-videos/order"
+            )))
+            .and(header("authorization", "Bearer owner-key"))
+            .and(body_json(json!({"video_ids": [second_id, first_id]})))
+            .respond_with(ResponseTemplate::new(200).set_body_json(response.clone()))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+        let actual = response_json(
+            call_media(
+                &server,
+                "reorder_seren_agent_template_intro_videos",
+                params_for("reorder_seren_agent_template_intro_videos"),
+                Extensions::default(),
+            )
+            .await
+            .unwrap(),
+        );
+        assert_response_fields(&actual, &response);
+        proxy.verify().await;
+    }
+
+    #[tokio::test]
+    async fn delete_seren_agent_template_intro_video_by_id_removes_selected_live_video() {
+        let proxy = MockServer::start().await;
+        let server = SerenMcpServer::new("owner-key", &proxy.uri()).unwrap();
+        let organization_id = Uuid::from_u128(42);
+        let video_id = Uuid::from_u128(44);
+        let remaining_id = Uuid::from_u128(45);
+        let mut response = video_fixture("none", true);
+        response["data"]["active"]["object_id"] = json!(remaining_id);
+        response["data"]["videos"][0]["object_id"] = json!(remaining_id);
+        Mock::given(method("DELETE"))
+            .and(path(format!(
+                "/organizations/{organization_id}/templates/anya/intro-videos/{video_id}"
+            )))
+            .and(header("authorization", "Bearer owner-key"))
+            .and(|request: &wiremock::Request| request.body.is_empty())
+            .respond_with(ResponseTemplate::new(200).set_body_json(response.clone()))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+        let actual = response_json(
+            call_media(
+                &server,
+                "delete_seren_agent_template_intro_video_by_id",
+                params_for("delete_seren_agent_template_intro_video_by_id"),
+                Extensions::default(),
+            )
+            .await
+            .unwrap(),
+        );
+        assert_response_fields(&actual, &response);
+        proxy.verify().await;
     }
 }
