@@ -3529,6 +3529,22 @@ pub struct ListSerenAgentIncidentsParams {
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct ListSerenAgentOwnerProblemsParams {
+    /// Include resolved problems
+    #[serde(default)]
+    pub include_resolved: Option<bool>,
+    /// Maximum problems to return, at most 100
+    #[serde(default)]
+    #[schemars(range(min = 1, max = 100))]
+    pub limit: Option<i64>,
+    /// Problems to skip
+    #[serde(default)]
+    #[schemars(range(min = 0))]
+    pub offset: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ListSerenAgentTemplateRunsParams {
     /// Slug of a managed agent your organization publishes
     pub template_slug: String,
@@ -21617,6 +21633,43 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
+        description = "List where hires of the Employees your organization publishes are failing, open problems first, each with fix text. Nothing identifies an Employer. Requires the organization's built-in Owner or Admin.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn list_seren_agent_owner_problems(
+        &self,
+        Parameters(params): Parameters<ListSerenAgentOwnerProblemsParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_managed_agent_owner_credential(&extensions)?;
+        if let Some(limit) = params.limit
+            && !(1..=100).contains(&limit)
+        {
+            return Err(McpError::invalid_params(
+                "limit must be between 1 and 100",
+                None,
+            ));
+        }
+        if params.offset.is_some_and(|offset| offset < 0) {
+            return Err(McpError::invalid_params(
+                "offset must not be negative",
+                None,
+            ));
+        }
+        let api_client = self.api_client(&extensions)?;
+        let response = api_client
+            .seren_agent_owner_problems(params.include_resolved, params.limit, params.offset)
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
         description = "List the runs of a managed agent your organization publishes, newest first, including runs of hires by other organizations. Each run shows its run code, release, status, times, how it ended, the most recently reported cleaned script error output and its timestamp, and its model calls, tokens and cost. A hire outside your organization is shown only as `Employer` and a stable number. Filter by ending, start time, Employer number (or `yours`) and release. Only the organization's Owner or Admin can read this; read one run's steps with get_seren_agent_template_run.",
         annotations(
             read_only_hint = true,
@@ -31490,6 +31543,7 @@ pub(crate) mod tests {
             ("publish_seren_agent_template_release", false),
             ("preview_seren_agent_deployment_publication", true),
             ("publish_seren_agent_deployment", false),
+            ("list_seren_agent_owner_problems", true),
             ("list_seren_agent_release_sources", true),
             ("approve_seren_agent_release_source", false),
             ("update_seren_agent_release_source", false),
@@ -32388,6 +32442,55 @@ pub(crate) mod tests {
         .unwrap();
         let result = server
             .publish_seren_agent_deployment(Parameters(params), Extensions::default())
+            .await
+            .unwrap();
+        assert!(!result.is_error.unwrap_or(false));
+        assert_eq!(template_catalog_result_json(result), response);
+        proxy.verify().await;
+    }
+
+    #[tokio::test]
+    async fn owner_problems_forward_the_owner_request() {
+        use wiremock::matchers::{header, method, path, query_param};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let proxy = MockServer::start().await;
+        let problem_id = Uuid::from_u128(44);
+        let response = serde_json::json!({
+            "data": [{
+                "id": problem_id,
+                "template_slug": "example",
+                "template_name": "Example",
+                "template_revision": 3,
+                "error_code": "script_exit_nonzero",
+                "fault": "owner",
+                "fix_text": "Check the script input handling before returning.",
+                "reference": "P-7F3K",
+                "hires_affected": 2,
+                "limit_refusals_in_one_run": 0,
+                "first_seen_at": "2026-11-11T10:00:00Z",
+                "last_seen_at": "2026-11-11T10:05:00Z"
+            }]
+        });
+        Mock::given(method("GET"))
+            .and(path("/publishers/seren-agent/owner-problems"))
+            .and(query_param("include_resolved", "true"))
+            .and(query_param("limit", "25"))
+            .and(query_param("offset", "5"))
+            .and(header("authorization", "Bearer owner-key"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&response))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+
+        let server = SerenMcpServer::new("owner-key", &proxy.uri()).unwrap();
+        let params: ListSerenAgentOwnerProblemsParams = serde_json::from_value(serde_json::json!({
+            "include_resolved": true,
+            "limit": 25,
+            "offset": 5
+        }))
+        .unwrap();
+        let result = server
+            .list_seren_agent_owner_problems(Parameters(params), Extensions::default())
             .await
             .unwrap();
         assert!(!result.is_error.unwrap_or(false));
