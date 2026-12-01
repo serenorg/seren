@@ -2204,6 +2204,24 @@ pub struct UploadPublisherLogoParams {
     pub content_type: String,
 }
 
+/// Parameters for listing publishers owned by an organization
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizationPublishersParams {
+    /// Organization ID (UUID)
+    pub organization_id: Uuid,
+}
+
+/// Parameters for targeting one publisher owned by an organization
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizationPublisherParams {
+    /// Organization ID (UUID)
+    pub organization_id: Uuid,
+    /// Publisher ID (UUID)
+    pub publisher_id: Uuid,
+}
+
 // ============================================================================
 // Agent Template Parameter Types
 // ============================================================================
@@ -16454,6 +16472,67 @@ API endpoint: {endpoint}",
             }
         };
         Ok(CallToolResult::success(vec![json_content(&result)?]))
+    }
+
+    #[tool(
+        description = "List the publishers your organization owns, active or switched off, with their slugs, prices and endpoints. Use list_agent_publishers to search the public catalog.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_organization_publishers(
+        &self,
+        Parameters(params): Parameters<OrganizationPublishersParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        let response = self
+            .api_client(&extensions)?
+            .list_org_publishers(&params.organization_id)
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "Delete one of your organization's publishers. Employees whose scripts call it stop being available until it is replaced, so confirm with your user first. To pause it instead, use update_publisher with is_active false.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn delete_publisher(
+        &self,
+        Parameters(params): Parameters<OrganizationPublisherParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_writes_allowed(&extensions)?;
+        self.api_client(&extensions)?
+            .delete_publisher(&params.organization_id, &params.publisher_id)
+            .into_mcp_result()
+            .await?;
+        let payload = serde_json::json!({
+            "deleted": true,
+            "publisher_id": params.publisher_id,
+        });
+        Ok(CallToolResult::success(vec![json_content(&payload)?]))
+    }
+
+    #[tool(
+        description = "Read what one of your organization's publishers has earned from calls, per asset: revenue, withdrawn, pending payout, available and the number of billable calls. Publisher earnings are separate from Employee earnings (get_organization_earnings).",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_publisher_earnings(
+        &self,
+        Parameters(params): Parameters<OrganizationPublisherParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        let response = self
+            .api_client(&extensions)?
+            .get_org_publisher_earnings(&params.organization_id, &params.publisher_id)
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
     }
 
     // ========================================================================
@@ -36661,6 +36740,227 @@ pub(crate) mod tests {
         requests[0]
             .body_json()
             .expect("publisher request body is JSON")
+    }
+
+    #[tokio::test]
+    async fn list_organization_publishers_reads_the_organization_route() {
+        use wiremock::ResponseTemplate;
+
+        let organization_id = Uuid::from_u128(0x7001);
+        let publisher_id = Uuid::from_u128(0x7002);
+        let route = format!("/organizations/{organization_id}/publishers");
+
+        assert!(
+            serde_json::from_value::<OrganizationPublishersParams>(serde_json::json!({
+                "organization_id": organization_id,
+                "extra": true,
+            }))
+            .is_err()
+        );
+
+        let proxy = publisher_write_server(
+            "GET",
+            &route,
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": [{
+                    "id": publisher_id,
+                    "name": "Org Weather",
+                    "slug": "org-weather",
+                    "categories": ["weather"],
+                    "capabilities": ["forecast"],
+                    "use_cases": ["read forecasts"],
+                    "publisher_type": "organization",
+                    "wallet_address": "0x1234567890123456789012345678901234567890",
+                    "wallet_network_id": "eip155:8453",
+                    "publisher_category": "integration",
+                    "billing_model": "per_call",
+                    "gateway_fee_percent": "0.05",
+                    "auth_type": "none",
+                    "allowed_passthrough_headers": [],
+                    "passthrough_header_rewrite": {},
+                    "forward_caller_identity": false,
+                    "request_content_type": "application/json",
+                    "upstream_headers": {},
+                    "ownership_tracking_enabled": false,
+                    "undocumented_endpoint_policy": "default_allow",
+                    "is_active": false,
+                    "is_verified": false,
+                    "total_queries": 0,
+                    "unique_agents_served": 0,
+                    "total_revenue_atomic": 0,
+                    "created_at": "2026-10-22T00:00:00Z",
+                    "updated_at": "2026-10-22T00:00:00Z",
+                    "requires_user_oauth": false
+                }]
+            })),
+        )
+        .await;
+
+        let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+        let tool = server
+            .tool_router
+            .list_all()
+            .into_iter()
+            .find(|tool| tool.name == "list_organization_publishers")
+            .expect("list_organization_publishers tool is registered");
+        let annotations = tool.annotations.expect("tool annotations");
+        assert_eq!(annotations.read_only_hint, Some(true));
+        assert_eq!(annotations.open_world_hint, Some(false));
+
+        let result = server
+            .list_organization_publishers(
+                Parameters(OrganizationPublishersParams { organization_id }),
+                extensions_with_headers(&[]),
+            )
+            .await
+            .expect("organization publishers are returned");
+        assert!(!result.is_error.unwrap_or(false));
+        let body: serde_json::Value =
+            serde_json::from_str(&result.content[0].as_text().unwrap().text).unwrap();
+        assert_eq!(body["data"][0]["id"], publisher_id.to_string());
+        assert_eq!(body["data"][0]["slug"], "org-weather");
+        assert_eq!(body["data"][0]["is_active"], false);
+    }
+
+    #[tokio::test]
+    async fn delete_publisher_sends_the_delete_route() {
+        use wiremock::ResponseTemplate;
+
+        let organization_id = Uuid::from_u128(0x7011);
+        let publisher_id = Uuid::from_u128(0x7012);
+        let route = format!("/organizations/{organization_id}/publishers/{publisher_id}");
+
+        assert!(
+            serde_json::from_value::<OrganizationPublisherParams>(serde_json::json!({
+                "organization_id": organization_id,
+                "publisher_id": publisher_id,
+                "extra": true,
+            }))
+            .is_err()
+        );
+
+        let proxy = publisher_write_server("DELETE", &route, ResponseTemplate::new(200)).await;
+        let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+
+        let tool = server
+            .tool_router
+            .list_all()
+            .into_iter()
+            .find(|tool| tool.name == "delete_publisher")
+            .expect("delete_publisher tool is registered");
+        let annotations = tool.annotations.expect("tool annotations");
+        assert_eq!(annotations.read_only_hint, Some(false));
+        assert_eq!(annotations.destructive_hint, Some(true));
+        assert_eq!(annotations.open_world_hint, Some(false));
+
+        let read_only_err = server
+            .delete_publisher(
+                Parameters(OrganizationPublisherParams {
+                    organization_id,
+                    publisher_id,
+                }),
+                extensions_with_headers(&[("x-read-only", "true")]),
+            )
+            .await
+            .expect_err("delete_publisher must refuse read-only mode before network");
+        assert!(
+            read_only_err.message.to_lowercase().contains("read-only"),
+            "unexpected read-only error: {}",
+            read_only_err.message
+        );
+
+        let result = server
+            .delete_publisher(
+                Parameters(OrganizationPublisherParams {
+                    organization_id,
+                    publisher_id,
+                }),
+                extensions_with_headers(&[]),
+            )
+            .await
+            .expect("publisher is deleted");
+        assert!(!result.is_error.unwrap_or(false));
+        let body: serde_json::Value =
+            serde_json::from_str(&result.content[0].as_text().unwrap().text).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "deleted": true,
+                "publisher_id": publisher_id,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn get_publisher_earnings_reads_the_earnings_route() {
+        use wiremock::ResponseTemplate;
+
+        let organization_id = Uuid::from_u128(0x7021);
+        let publisher_id = Uuid::from_u128(0x7022);
+        let asset_id = Uuid::from_u128(0x7023);
+        let route = format!("/organizations/{organization_id}/publishers/{publisher_id}/earnings");
+
+        let proxy = publisher_write_server(
+            "GET",
+            &route,
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": [{
+                    "publisher_id": publisher_id,
+                    "publisher_name": "Org Weather",
+                    "publisher_slug": "org-weather",
+                    "wallet_address": "0x1234567890123456789012345678901234567890",
+                    "asset": {
+                        "id": asset_id,
+                        "symbol": "USDC",
+                        "name": "USD Coin",
+                        "decimals": 6,
+                        "network_id": "eip155:8453",
+                        "network_name": "Base",
+                        "is_native": false,
+                        "is_stablecoin": true
+                    },
+                    "total_revenue": 12.5,
+                    "total_withdrawn": 2.5,
+                    "pending_payout": 1.0,
+                    "available": 9.0,
+                    "total_revenue_atomic": 12_500_000,
+                    "total_withdrawn_atomic": 2_500_000,
+                    "pending_payout_atomic": 1_000_000,
+                    "available_atomic": 9_000_000,
+                    "request_count": 42
+                }]
+            })),
+        )
+        .await;
+
+        let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+        let tool = server
+            .tool_router
+            .list_all()
+            .into_iter()
+            .find(|tool| tool.name == "get_publisher_earnings")
+            .expect("get_publisher_earnings tool is registered");
+        let annotations = tool.annotations.expect("tool annotations");
+        assert_eq!(annotations.read_only_hint, Some(true));
+        assert_eq!(annotations.open_world_hint, Some(false));
+
+        let result = server
+            .get_publisher_earnings(
+                Parameters(OrganizationPublisherParams {
+                    organization_id,
+                    publisher_id,
+                }),
+                extensions_with_headers(&[]),
+            )
+            .await
+            .expect("publisher earnings are returned");
+        assert!(!result.is_error.unwrap_or(false));
+        let body: serde_json::Value =
+            serde_json::from_str(&result.content[0].as_text().unwrap().text).unwrap();
+        assert_eq!(body["data"][0]["publisher_id"], publisher_id.to_string());
+        assert_eq!(body["data"][0]["request_count"], 42);
+        assert_eq!(body["data"][0]["available_atomic"], 9_000_000);
+        assert_eq!(body["data"][0]["total_revenue_atomic"], 12_500_000);
     }
 
     #[tokio::test]
