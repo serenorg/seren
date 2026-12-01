@@ -25346,17 +25346,24 @@ pub(crate) mod tests {
                 "{name}"
             );
             let revocation = &schema["properties"]["revocation_auth"];
-            let modes = revocation["anyOf"]
+            let mode_schema = revocation["anyOf"]
                 .as_array()
                 .unwrap_or_else(|| {
                     panic!("{name}: expected nullable revocation schema: {revocation}")
                 })
                 .iter()
-                .find_map(|branch| branch.get("enum"))
+                .find(|branch| branch.get("enum").is_some() || branch.get("$ref").is_some())
                 .unwrap_or_else(|| panic!("{name}: missing revocation enum: {revocation}"));
+            let mode_schema = if let Some(reference) = mode_schema["$ref"].as_str() {
+                schema
+                    .pointer(reference.strip_prefix('#').unwrap())
+                    .unwrap()
+            } else {
+                mode_schema
+            };
             assert_eq!(
-                modes,
-                &serde_json::json!(["form_token", "form_token_client_auth", "bearer"]),
+                mode_schema["enum"],
+                serde_json::json!(["form_token", "form_token_client_auth", "bearer"]),
                 "{name}: supported revocation modes"
             );
             // Only the top level is closed; provider-defined parameters stay open.
