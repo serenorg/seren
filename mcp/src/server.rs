@@ -2204,6 +2204,14 @@ pub struct UploadPublisherLogoParams {
     pub content_type: String,
 }
 
+/// Parameters for listing publishers owned by an organization
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizationPublishersParams {
+    /// Organization ID (UUID)
+    pub organization_id: Uuid,
+}
+
 // ============================================================================
 // Agent Template Parameter Types
 // ============================================================================
@@ -16404,6 +16412,24 @@ API endpoint: {endpoint}",
             }
         };
         Ok(CallToolResult::success(vec![json_content(&result)?]))
+    }
+
+    #[tool(
+        description = "List the publishers your organization owns, active or switched off, with their slugs, prices and endpoints. Use list_agent_publishers to search the public catalog.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_organization_publishers(
+        &self,
+        Parameters(params): Parameters<OrganizationPublishersParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        let response = self
+            .api_client(&extensions)?
+            .list_org_publishers(&params.organization_id)
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
     }
 
     // ========================================================================
@@ -35982,6 +36008,86 @@ pub(crate) mod tests {
         requests[0]
             .body_json()
             .expect("publisher request body is JSON")
+    }
+
+    #[tokio::test]
+    async fn list_organization_publishers_reads_the_organization_route() {
+        use wiremock::ResponseTemplate;
+
+        let organization_id = Uuid::from_u128(0x7001);
+        let publisher_id = Uuid::from_u128(0x7002);
+        let route = format!("/organizations/{organization_id}/publishers");
+
+        assert!(
+            serde_json::from_value::<OrganizationPublishersParams>(serde_json::json!({
+                "organization_id": organization_id,
+                "extra": true,
+            }))
+            .is_err()
+        );
+
+        let proxy = publisher_write_server(
+            "GET",
+            &route,
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": [{
+                    "id": publisher_id,
+                    "name": "Org Weather",
+                    "slug": "org-weather",
+                    "categories": ["weather"],
+                    "capabilities": ["forecast"],
+                    "use_cases": ["read forecasts"],
+                    "publisher_type": "organization",
+                    "wallet_address": "0x1234567890123456789012345678901234567890",
+                    "wallet_network_id": "eip155:8453",
+                    "publisher_category": "integration",
+                    "billing_model": "per_call",
+                    "gateway_fee_percent": "0.05",
+                    "auth_type": "none",
+                    "allowed_passthrough_headers": [],
+                    "passthrough_header_rewrite": {},
+                    "forward_caller_identity": false,
+                    "request_content_type": "application/json",
+                    "upstream_headers": {},
+                    "ownership_tracking_enabled": false,
+                    "undocumented_endpoint_policy": "default_allow",
+                    "is_active": false,
+                    "is_verified": false,
+                    "total_queries": 0,
+                    "unique_agents_served": 0,
+                    "total_revenue_atomic": 0,
+                    "created_at": "2026-10-22T00:00:00Z",
+                    "updated_at": "2026-10-22T00:00:00Z",
+                    "requires_user_oauth": false
+                }]
+            })),
+        )
+        .await;
+
+        let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+        let tool = server
+            .tool_router
+            .list_all()
+            .into_iter()
+            .find(|tool| tool.name == "list_organization_publishers")
+            .expect("list_organization_publishers tool is registered");
+        let annotations = tool.annotations.expect("tool annotations");
+        assert_eq!(annotations.read_only_hint, Some(true));
+        assert_eq!(annotations.open_world_hint, Some(false));
+
+        let result = server
+            .list_organization_publishers(
+                Parameters(OrganizationPublishersParams { organization_id }),
+                extensions_with_headers(&[]),
+            )
+            .await
+            .expect("organization publishers are returned");
+        assert!(!result.is_error.unwrap_or(false));
+        let body: serde_json::Value =
+            serde_json::from_str(&result.content[0].as_text().unwrap().text).unwrap();
+        assert_eq!(body["data"][0]["id"], publisher_id.to_string());
+        assert_eq!(body["data"][0]["slug"], "org-weather");
+        assert_eq!(body["data"][0]["is_active"], false);
     }
 
     #[tokio::test]
