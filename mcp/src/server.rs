@@ -3016,8 +3016,12 @@ pub struct UploadSerenAgentTemplateAvatarParams {
     pub file_name: String,
     /// MIME type declared on the multipart file: image/png, image/jpeg or image/webp.
     pub content_type: String,
-    /// Raw base64 image bytes, without a data URL prefix. Compress large pictures first.
-    pub image_base64: String,
+    /// Raw base64 image bytes, without a data URL prefix. Pass a large picture as image_object instead.
+    #[serde(default)]
+    pub image_base64: Option<String>,
+    /// A confirmed Seren Storage object holding the picture: upload it with seren_storage_create_upload and confirm it with seren_storage_confirm_upload.
+    #[serde(default)]
+    pub image_object: Option<CallPublisherBodyObject>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -8533,6 +8537,15 @@ fn call_publisher_body_object_too_large(byte_length: u64) -> McpError {
             "byte_length": byte_length,
             "max_bytes": MAX_CALL_PUBLISHER_BODY_OBJECT_BYTES,
         })),
+    )
+}
+
+const MAX_TEMPLATE_AVATAR_OBJECT_BYTES: u64 = 5 * 1024 * 1024;
+
+fn template_avatar_object_too_large(byte_length: u64) -> McpError {
+    McpError::invalid_params(
+        format!("image_object is {byte_length} bytes; the limit is 5 MiB"),
+        None,
     )
 }
 
@@ -18280,7 +18293,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Upload or replace an Employee's full-length picture from base64 PNG, JPEG or WebP through Core's multipart file route. Maximum 5 MiB; at least 800 pixels wide, width/height 0.64 to 0.70. Large pictures may not fit in an AI client's tool call; compress them first. Requires the publishing organization's built-in Owner using an unrestricted direct credential.",
+        description = "Upload or replace an Employee's full-length picture from base64 PNG, JPEG or WebP through Core's multipart file route. Maximum 5 MiB; at least 800 pixels wide, width/height 0.64 to 0.70. Pass a large picture as image_object, a Seren Storage object, instead of image_base64. Requires the publishing organization's built-in Owner using an unrestricted direct credential.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -18298,15 +18311,40 @@ API endpoint: {endpoint}",
         if file_name.is_empty() {
             return Err(McpError::invalid_params("file_name is required", None));
         }
-        let image = BASE64
-            .decode(params.image_base64.trim())
-            .map_err(|_| McpError::invalid_params("image_base64 is invalid", None))?;
-        if image.is_empty() {
-            return Err(McpError::invalid_params(
-                "image_base64 must decode to a non-empty image",
-                None,
-            ));
-        }
+        let image = match (params.image_base64.as_deref(), params.image_object.as_ref()) {
+            (Some(image_base64), None) => {
+                let image = BASE64
+                    .decode(image_base64.trim())
+                    .map_err(|_| McpError::invalid_params("image_base64 is invalid", None))?;
+                if image.is_empty() {
+                    return Err(McpError::invalid_params(
+                        "image_base64 must decode to a non-empty image",
+                        None,
+                    ));
+                }
+                image
+            }
+            (None, Some(image_object)) => {
+                validate_call_publisher_body_object(image_object)?;
+                let (bytes, _) = self
+                    .read_seren_storage_object(
+                        &extensions,
+                        &image_object.bucket_slug,
+                        &image_object.object_key,
+                        MAX_TEMPLATE_AVATAR_OBJECT_BYTES,
+                        template_avatar_object_too_large,
+                        API_TIMEOUT,
+                    )
+                    .await?;
+                bytes
+            }
+            _ => {
+                return Err(McpError::invalid_params(
+                    "provide exactly one of image_base64 or image_object",
+                    None,
+                ));
+            }
+        };
         let response = self
             .api_client(&extensions)?
             .upload_managed_agent_template_avatar(
@@ -33730,7 +33768,7 @@ pub(crate) mod tests {
     }
 
     /// A Seren Storage object record as the Storage publisher returns it.
-    fn body_object_record(content_type: &str, byte_length: u64, sha256: &str) -> Value {
+    pub(super) fn body_object_record(content_type: &str, byte_length: u64, sha256: &str) -> Value {
         serde_json::json!({
             "id": "00000000-0000-4000-8000-000000000001",
             "organization_id": "00000000-0000-4000-8000-000000000002",
@@ -33751,7 +33789,11 @@ pub(crate) mod tests {
     }
 
     /// Mounts the Storage download route for `photos/cat.jpg` and its presigned download.
-    async fn mount_body_object(proxy: &wiremock::MockServer, object: Value, stored_bytes: Vec<u8>) {
+    pub(super) async fn mount_body_object(
+        proxy: &wiremock::MockServer,
+        object: Value,
+        stored_bytes: Vec<u8>,
+    ) {
         use wiremock::matchers::{header, method, path, query_param};
         use wiremock::{Mock, ResponseTemplate};
         Mock::given(method("GET"))
@@ -45707,7 +45749,130 @@ mod template_media_tests {
                 rmcp::model::ErrorCode::INVALID_PARAMS
             );
         }
+        let mut neither = params_for(name);
+        neither.as_object_mut().unwrap().remove("image_base64");
+        let neither_err = call_media(&server, name, neither, Extensions::default())
+            .await
+            .unwrap_err();
+        assert_eq!(neither_err.code, rmcp::model::ErrorCode::INVALID_PARAMS);
+        assert_eq!(
+            neither_err.message,
+            "provide exactly one of image_base64 or image_object"
+        );
+
+        let mut both = params_for(name);
+        both["image_object"] = json!({"bucket_slug": "files", "object_key": "photos/cat.jpg"});
+        let both_err = call_media(&server, name, both, Extensions::default())
+            .await
+            .unwrap_err();
+        assert_eq!(both_err.code, rmcp::model::ErrorCode::INVALID_PARAMS);
+        assert_eq!(
+            both_err.message,
+            "provide exactly one of image_base64 or image_object"
+        );
+
+        for invalid_object in [
+            json!({"bucket_slug": "  ", "object_key": "photos/cat.jpg"}),
+            json!({"bucket_slug": "files", "object_key": "///"}),
+        ] {
+            let mut params = params_for(name);
+            params.as_object_mut().unwrap().remove("image_base64");
+            params["image_object"] = invalid_object;
+            assert_eq!(
+                call_media(&server, name, params, Extensions::default())
+                    .await
+                    .unwrap_err()
+                    .code,
+                rmcp::model::ErrorCode::INVALID_PARAMS
+            );
+        }
         assert!(proxy.received_requests().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn template_media_picture_uploads_a_storage_object_byte_for_byte() {
+        let proxy = MockServer::start().await;
+        let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+        let name = MEDIA_TOOLS[0].0;
+        let stored_bytes = vec![
+            0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0x42,
+        ];
+        super::tests::mount_body_object(
+            &proxy,
+            super::tests::body_object_record(
+                "image/png",
+                stored_bytes.len() as u64,
+                &sha256_hex(&stored_bytes),
+            ),
+            stored_bytes.clone(),
+        )
+        .await;
+        let expected = stored_bytes.clone();
+        let (verb, endpoint) = media_endpoint(name);
+        Mock::given(method(verb))
+            .and(path(endpoint))
+            .and(header("authorization", "Bearer test-key"))
+            .and(move |request: &wiremock::Request| {
+                request
+                    .body
+                    .windows(expected.len())
+                    .any(|window| window == expected)
+                    && request
+                        .body
+                        .windows(b"name=\"file\"; filename=\"picture.png\"".len())
+                        .any(|window| window == b"name=\"file\"; filename=\"picture.png\"")
+                    && request
+                        .body
+                        .windows(b"Content-Type: image/png".len())
+                        .any(|window| window == b"Content-Type: image/png")
+            })
+            .respond_with(ResponseTemplate::new(200).set_body_json(profile_fixture(true)))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+
+        let mut params = params_for(name);
+        params.as_object_mut().unwrap().remove("image_base64");
+        params["image_object"] = json!({"bucket_slug": "files", "object_key": "photos/cat.jpg"});
+        let actual = response_json(
+            call_media(&server, name, params.clone(), Extensions::default())
+                .await
+                .unwrap(),
+        );
+        assert_eq!(
+            actual["data"]["avatar_url"],
+            profile_fixture(true)["data"]["avatar_url"]
+        );
+        proxy.verify().await;
+
+        proxy.reset().await;
+        let oversized = MAX_TEMPLATE_AVATAR_OBJECT_BYTES + 1;
+        super::tests::mount_body_object(
+            &proxy,
+            super::tests::body_object_record("image/png", oversized, &"0".repeat(64)),
+            Vec::new(),
+        )
+        .await;
+        let err = call_media(&server, name, params, Extensions::default())
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, rmcp::model::ErrorCode::INVALID_PARAMS);
+        assert_eq!(
+            err.message,
+            format!("image_object is {oversized} bytes; the limit is 5 MiB")
+        );
+        let paths: Vec<_> = proxy
+            .received_requests()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|req| req.url.path().to_string())
+            .collect();
+        assert!(
+            !paths
+                .iter()
+                .any(|p| p == "/signed-download" || p.ends_with("/avatar"))
+        );
     }
 
     #[tokio::test]
