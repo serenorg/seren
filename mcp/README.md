@@ -287,6 +287,7 @@ Use `create_seren_agent_template_deployment` to create a managed agent deploymen
 | Start and complete a signed intro video upload | `create_seren_agent_template_intro_video_upload`, `complete_seren_agent_template_intro_video_upload` |
 | Inspect video progress and edit captions or the still | `get_seren_agent_template_intro_video`, `set_seren_agent_template_intro_video_captions`, `set_seren_agent_template_intro_video_poster` |
 | Publish, discard a draft or remove the first live video | `publish_seren_agent_template_intro_video`, `discard_seren_agent_template_intro_video_draft`, `delete_seren_agent_template_intro_video` |
+| Reorder live intro videos or remove a selected live video by ID | `reorder_seren_agent_template_intro_videos`, `delete_seren_agent_template_intro_video_by_id` |
 | Resubmit a rejected template for review | `request_seren_agent_template_review` |
 | Publish a template release | `publish_seren_agent_template_release` |
 | Manage approved CI release sources | `list_seren_agent_release_sources`, `approve_seren_agent_release_source`, `update_seren_agent_release_source`, `revoke_seren_agent_release_source` |
@@ -315,6 +316,7 @@ An Owner can run their Employees on their own model keys or ChatGPT plan, and le
 | Task | Tools |
 |------|-------|
 | Sign in with ChatGPT: show the user `user_code` and `verification_url`, then poll until `connected` or `expired` | `start_chatgpt_sign_in`, `get_chatgpt_sign_in` |
+| Read, attach in failover order, or detach an Employee's Owner model credentials | `get_seren_agent_template_model_credentials`, `set_seren_agent_template_model_credentials`, `detach_seren_agent_template_model_credentials` |
 | Read or switch the Seren Private Model an Employee's hires run, and its backup models | `get_seren_agent_template_model`, `update_seren_agent_template_model` |
 | Allow or stop an Employer using the Owner's credentials, with daily and monthly caps | `list_owner_model_grants`, `update_owner_model_grant` |
 | Read or set the Owner's monthly model budget and the time zone of daily caps | `get_owner_model_budget`, `update_owner_model_budget` |
