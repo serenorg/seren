@@ -33141,11 +33141,16 @@ pub(crate) mod tests {
         }
     }
 
-    async fn stalled_response_body() -> (String, tokio::task::JoinHandle<()>) {
+    async fn stalled_response_body() -> (
+        String,
+        tokio::task::JoinHandle<()>,
+        tokio::sync::oneshot::Receiver<()>,
+    ) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
+        let (headers_sent, headers_received) = tokio::sync::oneshot::channel();
         let task = tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
             let mut request = Vec::new();
@@ -33161,16 +33166,17 @@ pub(crate) mod tests {
                 )
                 .await
                 .unwrap();
+            let _ = headers_sent.send(());
             std::future::pending::<()>().await;
         });
-        (format!("http://{address}"), task)
+        (format!("http://{address}"), task, headers_received)
     }
 
     #[tokio::test]
     async fn call_publisher_signed_payment_body_reads_share_the_deadline() {
         let payment = BASE64.encode(serde_json::json!({"x402Version": 2}).to_string());
         for format in ["json", "text"] {
-            let (url, task) = stalled_response_body().await;
+            let (url, task, _) = stalled_response_body().await;
             let server = SerenMcpServer::new("test-key", &url).unwrap();
             let params = serde_json::from_value(serde_json::json!({
                 "publisher": "acme", "method": "POST", "path": "/work",
@@ -33981,7 +33987,7 @@ pub(crate) mod tests {
         use wiremock::{Mock, MockServer, ResponseTemplate};
 
         let proxy = MockServer::start().await;
-        let (download_url, task) = stalled_response_body().await;
+        let (download_url, task, headers_received) = stalled_response_body().await;
         Mock::given(method("GET"))
             .and(path(
                 "/publishers/seren-storage/buckets/files/objects/by-key/download",
@@ -33999,20 +34005,30 @@ pub(crate) mod tests {
             .await;
         let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
         let mut params = body_object_call("google-drive");
-        params.timeout_ms = Some(200);
-        let result = tokio::time::timeout(
-            std::time::Duration::from_secs(2),
-            server.call_publisher(Parameters(params), extensions_with_headers(&[])),
-        )
-        .await;
+        // Reach the stalled body before moving the clock: a short wall-clock
+        // deadline can expire during setup when the full suite is running.
+        params.timeout_ms = Some(30_000);
+        let call = tokio::spawn(async move {
+            server
+                .call_publisher(Parameters(params), extensions_with_headers(&[]))
+                .await
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(5), headers_received)
+            .await
+            .expect("download must reach its stalled response body")
+            .expect("download fixture must send response headers");
+        tokio::time::pause();
+        tokio::time::advance(std::time::Duration::from_secs(30)).await;
+        let result = tokio::time::timeout(std::time::Duration::from_secs(2), call).await;
         task.abort();
         let _ = task.await;
 
         assert_publisher_call_timed_out(
             &result
                 .expect("call must finish before the test guard")
+                .expect("call task must not panic")
                 .unwrap(),
-            200,
+            30_000,
         );
         assert_eq!(requests_to(&proxy, "/publishers/google-drive").await, 0);
         proxy.verify().await;
