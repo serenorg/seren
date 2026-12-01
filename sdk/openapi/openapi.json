@@ -22708,7 +22708,7 @@
           },
           "revocation_auth": {
             "$ref": "#/components/schemas/RevocationAuth",
-            "description": "How a connection's token is sent to `revocation_url`: `form_token` (the default, a form\nfield named `token` holding the refresh token, or the access token when there is none) or\n`bearer` (the access token in a Bearer header with no body)."
+            "description": "How a connection's token is sent to `revocation_url`: `form_token` (the default, a form\nfield named `token` holding the refresh token, or the access token when there is none) or\n`bearer` (the access token in a Bearer header with no body).\n`form_token_client_auth` sends the token form and authenticates the app using\n`token_endpoint_auth_method` (`client_secret_basic` or `client_secret_post`)."
           },
           "revocation_url": {
             "type": [
@@ -28940,7 +28940,7 @@
               },
               "revocation_auth": {
                 "type": "string",
-                "description": "How a connection's token is sent to `revocation_url`: `form_token` or `bearer`.",
+                "description": "How a connection's token is sent to `revocation_url`: `form_token`, `form_token_client_auth`, or `bearer`.",
                 "example": "bearer"
               },
               "revocation_url": {
@@ -34984,7 +34984,7 @@
                 },
                 "revocation_auth": {
                   "type": "string",
-                  "description": "How a connection's token is sent to `revocation_url`: `form_token` or `bearer`.",
+                  "description": "How a connection's token is sent to `revocation_url`: `form_token`, `form_token_client_auth`, or `bearer`.",
                   "example": "bearer"
                 },
                 "revocation_url": {
@@ -45365,7 +45365,7 @@
           },
           "revocation_auth": {
             "type": "string",
-            "description": "How a connection's token is sent to `revocation_url`: `form_token` or `bearer`.",
+            "description": "How a connection's token is sent to `revocation_url`: `form_token`, `form_token_client_auth`, or `bearer`.",
             "example": "bearer"
           },
           "revocation_url": {
@@ -51611,6 +51611,7 @@
         "description": "How Core presents a connection's token to a provider's `revocation_url`.",
         "enum": [
           "form_token",
+          "form_token_client_auth",
           "bearer"
         ]
       },
@@ -54723,7 +54724,7 @@
               },
               {
                 "$ref": "#/components/schemas/RevocationAuth",
-                "description": "Revocation request shape, `form_token` or `bearer`. If omitted, leave unchanged. If null,\nreset to `form_token`."
+                "description": "Revocation request shape: `form_token`, `form_token_client_auth`, or `bearer`.\nThe authenticated form uses `token_endpoint_auth_method`. If omitted, leave unchanged. If null,\nreset to `form_token`."
               }
             ]
           },
