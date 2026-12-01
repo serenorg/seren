@@ -3402,6 +3402,14 @@ pub struct PublishSerenAgentTemplateReleaseParams {
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct PublishSerenAgentDeploymentParams {
+    pub organization_id: Uuid,
+    pub slug: String,
+    pub request: seren::PublishManagedAgentDeploymentRequest,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ListSerenAgentReleaseSourcesParams {
     /// Organization whose approved release sources to list.
     pub organization_id: Uuid,
@@ -3542,6 +3550,22 @@ pub struct ListSerenAgentIncidentsParams {
     pub limit: Option<i64>,
     /// Incidents to skip
     #[serde(default)]
+    pub offset: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListSerenAgentOwnerProblemsParams {
+    /// Include resolved problems
+    #[serde(default)]
+    pub include_resolved: Option<bool>,
+    /// Maximum problems to return, at most 100
+    #[serde(default)]
+    #[schemars(range(min = 1, max = 100))]
+    pub limit: Option<i64>,
+    /// Problems to skip
+    #[serde(default)]
+    #[schemars(range(min = 0))]
     pub offset: Option<i64>,
 }
 
@@ -19779,6 +19803,62 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
+        description = "Preview publishing an Employee release from one of the organization's managed deployments: the files, settings and publisher tools a release would omit. Publishes nothing. Requires the publishing organization's built-in Owner on a signed-in session or an unrestricted user API key.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn preview_seren_agent_deployment_publication(
+        &self,
+        Parameters(params): Parameters<PublishSerenAgentDeploymentParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let api_client = self.api_client(&extensions)?;
+        let response = api_client
+            .preview_managed_agent_deployment_publication(
+                &params.organization_id,
+                &params.slug,
+                &params.request,
+            )
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "Publish an Employee release from one of the organization's managed deployments after user authorization. Preview it first with preview_seren_agent_deployment_publication. Requires the publishing organization's built-in Owner on a signed-in session or an unrestricted user API key. Set rollout to offer the release to existing hires now.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn publish_seren_agent_deployment(
+        &self,
+        Parameters(params): Parameters<PublishSerenAgentDeploymentParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_writes_allowed(&extensions)?;
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let api_client = if let Some(timeout) = template_publication_timeout(params.request.rollout)
+        {
+            self.api_client_with_timeout(&extensions, timeout)?
+        } else {
+            self.api_client(&extensions)?
+        };
+        let response = api_client
+            .publish_managed_agent_deployment(
+                &params.organization_id,
+                &params.slug,
+                &params.request,
+            )
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
         description = "List approved release sources for an organization, including each source's kind, repository and branch or key prefix, allowed Employee template slugs, approver, last use, expiry and revocation status. Requires a built-in Owner or Admin of the organization using a signed-in user session or unrestricted user API key.",
         annotations(
             read_only_hint = true,
@@ -21701,6 +21781,43 @@ API endpoint: {endpoint}",
                 params.limit,
                 params.offset,
             )
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "List where hires of the Employees your organization publishes are failing, open problems first, each with fix text. Nothing identifies an Employer. Requires the organization's built-in Owner or Admin.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn list_seren_agent_owner_problems(
+        &self,
+        Parameters(params): Parameters<ListSerenAgentOwnerProblemsParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_managed_agent_owner_credential(&extensions)?;
+        if let Some(limit) = params.limit
+            && !(1..=100).contains(&limit)
+        {
+            return Err(McpError::invalid_params(
+                "limit must be between 1 and 100",
+                None,
+            ));
+        }
+        if params.offset.is_some_and(|offset| offset < 0) {
+            return Err(McpError::invalid_params(
+                "offset must not be negative",
+                None,
+            ));
+        }
+        let api_client = self.api_client(&extensions)?;
+        let response = api_client
+            .seren_agent_owner_problems(params.include_resolved, params.limit, params.offset)
             .into_mcp_result()
             .await?
             .into_inner();
@@ -31582,6 +31699,9 @@ pub(crate) mod tests {
             ("create_seren_agent_browser_handoff_ticket", false),
             ("decide_cloud_approval_inbox_entry", false),
             ("publish_seren_agent_template_release", false),
+            ("preview_seren_agent_deployment_publication", true),
+            ("publish_seren_agent_deployment", false),
+            ("list_seren_agent_owner_problems", true),
             ("list_seren_agent_release_sources", true),
             ("approve_seren_agent_release_source", false),
             ("update_seren_agent_release_source", false),
@@ -32606,6 +32726,170 @@ pub(crate) mod tests {
             serde_json::json!({"data": organization})
         );
         assert_eq!(proxy.received_requests().await.unwrap().len(), 6);
+        proxy.verify().await;
+    }
+
+    #[tokio::test]
+    async fn deployment_publication_preview_forwards_the_owner_request() {
+        use wiremock::matchers::{body_json, header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let proxy = MockServer::start().await;
+        let organization_id = Uuid::from_u128(42);
+        let deployment_id = Uuid::from_u128(43);
+        let request = serde_json::json!({
+            "deployment_id": deployment_id,
+            "display_name": "Example",
+            "listed": false
+        });
+        let response = serde_json::json!({
+            "data": {
+                "published_files": ["SKILL.md"],
+                "removed_files": [],
+                "deploy_defaults": {
+                    "mode": "cron",
+                    "cron_schedule": "0 9 * * *",
+                    "model_policy": "balanced",
+                    "max_runtime_seconds": 300,
+                    "browser": {"display": "headless", "max_session_seconds": 60},
+                    "network_egress": [],
+                    "script_publisher_grants": []
+                },
+                "omitted_tools": [
+                    {"publisher_slug": "seren-notes", "operation_id": "create_note"}
+                ],
+                "changes": [
+                    {"field": "owner_connection", "to": "sign_in_only"}
+                ]
+            }
+        });
+        Mock::given(method("POST"))
+            .and(path(format!(
+                "/organizations/{organization_id}/templates/example/publications/preview"
+            )))
+            .and(header("authorization", "Bearer owner-key"))
+            .and(body_json(&request))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&response))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+
+        let server = SerenMcpServer::new("owner-key", &proxy.uri()).unwrap();
+        let params: PublishSerenAgentDeploymentParams = serde_json::from_value(serde_json::json!({
+            "organization_id": organization_id,
+            "slug": "example",
+            "request": request
+        }))
+        .unwrap();
+        let result = server
+            .preview_seren_agent_deployment_publication(Parameters(params), Extensions::default())
+            .await
+            .unwrap();
+        assert!(!result.is_error.unwrap_or(false));
+        assert_eq!(template_catalog_result_json(result), response);
+        proxy.verify().await;
+    }
+
+    #[tokio::test]
+    async fn deployment_publication_forwards_the_owner_request() {
+        use wiremock::matchers::{body_json, header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let proxy = MockServer::start().await;
+        let organization_id = Uuid::from_u128(42);
+        let deployment_id = Uuid::from_u128(43);
+        let request = serde_json::json!({
+            "deployment_id": deployment_id,
+            "display_name": "Example",
+            "listed": false,
+            "rollout": true
+        });
+        let response = serde_json::json!({
+            "data": {
+                "slug": "example",
+                "revision": 1,
+                "created": true,
+                "revision_added": true,
+                "active": false,
+                "listed": false,
+                "review_state": "pending",
+                "providers": ["google"],
+                "changes": [
+                    {"field": "owner_connection", "to": "sign_in_only"}
+                ]
+            }
+        });
+        Mock::given(method("POST"))
+            .and(path(format!(
+                "/organizations/{organization_id}/templates/example/publications"
+            )))
+            .and(header("authorization", "Bearer owner-key"))
+            .and(body_json(&request))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&response))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+
+        let server = SerenMcpServer::new("owner-key", &proxy.uri()).unwrap();
+        let params: PublishSerenAgentDeploymentParams = serde_json::from_value(serde_json::json!({
+            "organization_id": organization_id,
+            "slug": "example",
+            "request": request
+        }))
+        .unwrap();
+        let result = server
+            .publish_seren_agent_deployment(Parameters(params), Extensions::default())
+            .await
+            .unwrap();
+        assert!(!result.is_error.unwrap_or(false));
+        assert_eq!(template_catalog_result_json(result), response);
+        proxy.verify().await;
+    }
+
+    #[tokio::test]
+    async fn owner_problems_forward_the_owner_request() {
+        use wiremock::matchers::{header, method, path, query_param};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let proxy = MockServer::start().await;
+        let problem_id = Uuid::from_u128(44);
+        let response = serde_json::json!({
+            "data": [{
+                "id": problem_id,
+                "template_slug": "example",
+                "template_name": "Example",
+                "template_revision": 3,
+                "error_code": "script_exit_nonzero",
+                "fault": "owner",
+                "fix_text": "Check the script input handling before returning.",
+                "reference": "P-7F3K",
+                "hires_affected": 2,
+                "limit_refusals_in_one_run": 0,
+                "first_seen_at": "2026-11-11T10:00:00Z",
+                "last_seen_at": "2026-11-11T10:05:00Z"
+            }]
+        });
+        Mock::given(method("GET"))
+            .and(path("/publishers/seren-agent/owner-problems"))
+            .and(query_param("include_resolved", "true"))
+            .and(query_param("limit", "25"))
+            .and(query_param("offset", "5"))
+            .and(header("authorization", "Bearer owner-key"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&response))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+
+        let server = SerenMcpServer::new("owner-key", &proxy.uri()).unwrap();
+        let params: ListSerenAgentOwnerProblemsParams = serde_json::from_value(serde_json::json!({
+            "include_resolved": true,
+            "limit": 25,
+            "offset": 5
+        }))
+        .unwrap();
+        let result = server
+            .list_seren_agent_owner_problems(Parameters(params), Extensions::default())
+            .await
+            .unwrap();
+        assert!(!result.is_error.unwrap_or(false));
+        assert_eq!(template_catalog_result_json(result), response);
         proxy.verify().await;
     }
 
