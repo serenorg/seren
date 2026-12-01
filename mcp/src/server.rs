@@ -24690,13 +24690,22 @@ pub(crate) mod tests {
                     .is_some_and(|branches| branches.iter().any(accepts_null))
             })
         }
-        for field in ["description", "logo_url", "userinfo_url", "revocation_url"] {
+        for field in [
+            "connection_api_base",
+            "default_access_token_ttl_seconds",
+            "description",
+            "logo_url",
+            "userinfo_url",
+            "revocation_url",
+        ] {
             assert!(
                 accepts_null(&schema["properties"][field]),
                 "{field} must accept null"
             );
         }
         for field in [
+            "connection_api_base",
+            "default_access_token_ttl_seconds",
             "description",
             "logo_url",
             "userinfo_url",
@@ -24730,6 +24739,15 @@ pub(crate) mod tests {
                 "userinfo_email_path": null, "revocation_auth": null}),
             serde_json::json!({"userinfo_method": "post", "userinfo_id_path": "/id",
                 "userinfo_email_path": "/email", "revocation_auth": "bearer", "is_active": false}),
+            serde_json::json!({"connection_api_base": null, "default_access_token_ttl_seconds": null}),
+            serde_json::json!({
+                "connection_api_base": {
+                    "source": "token_response:instance_url",
+                    "allowed_host_suffixes": [".my.salesforce.com"],
+                    "path_prefix": "/services/data"
+                },
+                "default_access_token_ttl_seconds": 3600
+            }),
         ] {
             for ownership in [None, Some(None), Some(Some(Uuid::from_u128(9)))] {
                 let proxy = MockServer::start().await;
@@ -24813,6 +24831,12 @@ pub(crate) mod tests {
             "token_endpoint_auth_method": "client_secret_post",
             "userinfo_method": "post", "userinfo_id_path": "/account_id",
             "userinfo_email_path": "/email", "revocation_auth": "bearer",
+            "connection_api_base": {
+                "source": "token_response:instance_url",
+                "allowed_host_suffixes": [".example.com"],
+                "path_prefix": "/v1"
+            },
+            "default_access_token_ttl_seconds": 3600,
             "custom_auth_params": {
                 "access_type": "offline", "prompt": "consent", "hd": "example.com",
                 "nested": {"any": 1}
@@ -25074,10 +25098,48 @@ pub(crate) mod tests {
                 "userinfo_email_path": null, "revocation_auth": null}),
             serde_json::json!({"userinfo_method": "post", "userinfo_id_path": "/id",
                 "userinfo_email_path": "/email", "revocation_auth": "bearer", "is_active": false}),
+            serde_json::json!({"connection_api_base": null, "default_access_token_ttl_seconds": null}),
+            serde_json::json!({
+                "connection_api_base": {
+                    "source": "userinfo:/api_domain",
+                    "allowed_host_suffixes": [".pipedrive.com"]
+                },
+                "default_access_token_ttl_seconds": 60
+            }),
             full_update,
         ] {
             cases.push(("update_org_oauth_provider", body.clone(), body, false));
         }
+        let mut create_null_path_prefix = create.clone();
+        create_null_path_prefix["connection_api_base"]["path_prefix"] = Value::Null;
+        let mut expected_create_no_path_prefix = create.clone();
+        expected_create_no_path_prefix["connection_api_base"]
+            .as_object_mut()
+            .unwrap()
+            .remove("path_prefix");
+        cases.push((
+            "create_org_oauth_provider",
+            create_null_path_prefix,
+            expected_create_no_path_prefix,
+            false,
+        ));
+        cases.push((
+            "update_org_oauth_provider",
+            serde_json::json!({
+                "connection_api_base": {
+                    "source": "token_response:instance_url",
+                    "allowed_host_suffixes": [".example.com"],
+                    "path_prefix": null
+                }
+            }),
+            serde_json::json!({
+                "connection_api_base": {
+                    "source": "token_response:instance_url",
+                    "allowed_host_suffixes": [".example.com"]
+                }
+            }),
+            false,
+        ));
         cases.push((
             "update_org_oauth_provider",
             serde_json::json!({
@@ -25181,6 +25243,24 @@ pub(crate) mod tests {
                         failures.push(format!("{name} {field}: {result:?}"));
                     }
                 }
+            }
+            let mut bad_api_base = valid.clone();
+            bad_api_base["connection_api_base"] = serde_json::json!({
+                "source": "token_response:instance_url",
+                "allowed_host_suffixes": [".example.com"],
+                "unexpected_host_option": true
+            });
+            let result = client
+                .call_tool(
+                    CallToolRequestParams::new(name)
+                        .with_arguments(bad_api_base.as_object().unwrap().clone()),
+                )
+                .await;
+            if !matches!(result, Err(rmcp::service::ServiceError::McpError(ref error))
+                if error.code == rmcp::model::ErrorCode::INVALID_PARAMS
+                    && error.message.contains("unexpected_host_option"))
+            {
+                failures.push(format!("{name} connection_api_base: {result:?}"));
             }
         }
         let requests = proxy.received_requests().await.unwrap();
