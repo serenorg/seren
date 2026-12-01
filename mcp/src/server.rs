@@ -25345,6 +25345,22 @@ pub(crate) mod tests {
                 schema["properties"]["organization_id"]["format"], "uuid",
                 "{name}"
             );
+            let revocation = &schema["properties"]["revocation_auth"];
+            let modes = if name == "update_org_oauth_provider" {
+                revocation["anyOf"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find_map(|branch| branch.get("enum"))
+                    .unwrap()
+            } else {
+                &revocation["enum"]
+            };
+            assert_eq!(
+                modes,
+                &serde_json::json!(["form_token", "form_token_client_auth", "bearer"]),
+                "{name}: supported revocation modes"
+            );
             // Only the top level is closed; provider-defined parameters stay open.
             let custom = &schema["properties"]["custom_auth_params"];
             assert!(
@@ -25511,6 +25527,18 @@ pub(crate) mod tests {
             full_update,
         ] {
             cases.push(("update_org_oauth_provider", body.clone(), body, false));
+        }
+        for mode in ["form_token", "form_token_client_auth", "bearer"] {
+            let mut authenticated_create = create.clone();
+            authenticated_create["revocation_auth"] = serde_json::json!(mode);
+            cases.push((
+                "create_org_oauth_provider",
+                authenticated_create.clone(),
+                authenticated_create,
+                false,
+            ));
+            let update = serde_json::json!({"revocation_auth": mode});
+            cases.push(("update_org_oauth_provider", update.clone(), update, false));
         }
         let mut create_null_path_prefix = create.clone();
         create_null_path_prefix["connection_api_base"]["path_prefix"] = Value::Null;
