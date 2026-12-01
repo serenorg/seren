@@ -301,6 +301,9 @@ fn build_mcp_allowed_hosts(configured_urls: &[&str]) -> Vec<String> {
 /// Path of the streamable-HTTP MCP endpoint.
 const MCP_ENDPOINT_PATH: &str = "/mcp";
 
+/// Public website shared by browser redirects and Employee server metadata.
+const SEREN_WEBSITE_URL: &str = "https://serendb.com";
+
 fn streamable_http_config(
     allowed_hosts: Vec<String>,
     cancellation_token: tokio_util::sync::CancellationToken,
@@ -324,7 +327,8 @@ fn mcp_method_not_allowed() -> axum::response::Response {
         .expect("valid method-not-allowed response")
 }
 
-/// Reject unsupported stream methods before credential validation.
+/// Send browsers to the Employee website (or MCP docs) before credential validation.
+/// Reject unsupported MCP stream methods without changing the transport response.
 async fn reject_unsupported_mcp_methods(
     req: axum::http::Request<axum::body::Body>,
     next: axum::middleware::Next,
@@ -334,8 +338,26 @@ async fn reject_unsupported_mcp_methods(
         axum::http::Method::GET | axum::http::Method::DELETE
     );
     let path = req.uri().path();
-    let is_mcp_path = path == MCP_ENDPOINT_PATH
-        || managed_agent::managed_agent_page_slug_from_path(path).is_some();
+    let page_slug = managed_agent::managed_agent_page_slug_from_path(path);
+    let is_mcp_path = path == MCP_ENDPOINT_PATH || page_slug.is_some();
+    if is_mcp_path
+        && matches!(
+            *req.method(),
+            axum::http::Method::GET | axum::http::Method::HEAD
+        )
+        && accepts_browser_page(req.headers())
+    {
+        let location = match page_slug {
+            Some(slug) => format!("{SEREN_WEBSITE_URL}/{slug}#mcp"),
+            None => "/".to_string(),
+        };
+        return axum::response::Response::builder()
+            .status(axum::http::StatusCode::SEE_OTHER)
+            .header(axum::http::header::LOCATION, location)
+            .header(axum::http::header::VARY, "Accept")
+            .body(axum::body::Body::empty())
+            .expect("valid browser redirect response");
+    }
     if is_stream_method && is_mcp_path {
         tracing::debug!(
             event = "mcp_stream_method_rejected",
@@ -345,6 +367,24 @@ async fn reject_unsupported_mcp_methods(
         return mcp_method_not_allowed();
     }
     next.run(req).await
+}
+
+/// Follow the browser Accept-list rule, with event streams taking precedence.
+fn accepts_browser_page(headers: &axum::http::HeaderMap) -> bool {
+    let mut browser = false;
+    for value in headers.get_all(axum::http::header::ACCEPT) {
+        let Ok(value) = value.to_str() else {
+            return false;
+        };
+        for entry in value.split(',') {
+            let media_type = entry.split(';').next().unwrap_or_default().trim();
+            if media_type.eq_ignore_ascii_case("text/event-stream") {
+                return false;
+            }
+            browser |= media_type.eq_ignore_ascii_case("text/html") || media_type == "*/*";
+        }
+    }
+    browser
 }
 
 fn push_unique_allowed_host(allowed: &mut Vec<String>, host: &str) {
@@ -2356,6 +2396,10 @@ mod tests {
                 axum::routing::any(|| async { "transport reached" }),
             )
             .route(
+                "/employees/{page_slug}",
+                axum::routing::any(|| async { "employee transport reached" }),
+            )
+            .route(
                 "/passwords/hosted-agent/{identity_id}",
                 axum::routing::delete(|| async { "passwords reached" }),
             )
@@ -2391,6 +2435,139 @@ mod tests {
                     .get(axum::http::header::ALLOW)
                     .and_then(|value| value.to_str().ok()),
                 Some("POST"),
+            );
+        }
+    }
+
+    async fn guarded_request_with_accept(
+        method: &str,
+        path: &str,
+        accepts: &[&str],
+    ) -> axum::http::Response<Body> {
+        let mut request = Request::builder().method(method).uri(path);
+        for accept in accepts {
+            request = request.header(axum::http::header::ACCEPT, *accept);
+        }
+        guarded_router_with_rejecting_auth()
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn browser_requests_redirect_before_authentication_runs() {
+        for (method, path, accepts, location) in [
+            (
+                "GET",
+                "/employees/roxy-barlow",
+                vec!["text/html,application/xhtml+xml,*/*;q=0.8"],
+                "https://serendb.com/roxy-barlow#mcp",
+            ),
+            (
+                "GET",
+                "/employees/roxy-barlow",
+                vec!["*/*"],
+                "https://serendb.com/roxy-barlow#mcp",
+            ),
+            (
+                "HEAD",
+                "/employees/roxy-barlow",
+                vec!["text/html"],
+                "https://serendb.com/roxy-barlow#mcp",
+            ),
+            (
+                "GET",
+                "/employees/unknown-employee_123?source=share",
+                vec!["Text/HTML; charset=utf-8"],
+                "https://serendb.com/unknown-employee_123#mcp",
+            ),
+            ("GET", "/mcp", vec!["text/html"], "/"),
+            ("HEAD", "/mcp", vec!["*/*"], "/"),
+            ("GET", "/mcp", vec!["application/json", "text/html"], "/"),
+        ] {
+            let response = guarded_request_with_accept(method, path, &accepts).await;
+            assert_eq!(
+                response.status(),
+                axum::http::StatusCode::SEE_OTHER,
+                "{method} {path} {accepts:?}"
+            );
+            assert_eq!(response.headers()[axum::http::header::LOCATION], location);
+            assert_eq!(response.headers()[axum::http::header::VARY], "Accept");
+            assert!(
+                axum::body::to_bytes(response.into_body(), 1024)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn browser_redirect_preserves_mcp_method_rejections() {
+        for path in ["/employees/roxy-barlow", "/mcp"] {
+            for (method, accepts) in [
+                ("GET", vec!["text/event-stream"]),
+                ("GET", vec!["text/html, text/event-stream"]),
+                ("GET", vec!["*/*", "Text/Event-Stream; charset=utf-8"]),
+                ("GET", vec![]),
+                ("GET", vec!["application/json"]),
+                ("GET", vec!["text/html-extra"]),
+                ("DELETE", vec!["text/html"]),
+                ("DELETE", vec!["text/event-stream"]),
+                ("DELETE", vec![]),
+            ] {
+                let response = guarded_request_with_accept(method, path, &accepts).await;
+                assert_eq!(
+                    response.status(),
+                    axum::http::StatusCode::METHOD_NOT_ALLOWED,
+                    "{method} {path} {accepts:?}"
+                );
+                assert_eq!(response.headers()[axum::http::header::ALLOW], "POST");
+                assert!(
+                    response
+                        .headers()
+                        .get(axum::http::header::LOCATION)
+                        .is_none()
+                );
+                assert_eq!(
+                    axum::body::to_bytes(response.into_body(), 1024)
+                        .await
+                        .unwrap()
+                        .as_ref(),
+                    b"Method Not Allowed"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn browser_redirect_preserves_authentication_for_other_requests() {
+        for (method, path, accepts) in [
+            ("GET", "/employees/", vec!["text/html"]),
+            ("GET", "/employees/Bad%20Slug", vec!["text/html"]),
+            ("HEAD", "/employees/Bad%20Slug", vec!["*/*"]),
+            ("GET", "/livez", vec!["text/html"]),
+            ("POST", "/employees/roxy-barlow", vec!["text/html"]),
+            ("POST", "/mcp", vec!["text/html"]),
+            ("HEAD", "/employees/roxy-barlow", vec![]),
+            (
+                "HEAD",
+                "/employees/roxy-barlow",
+                vec!["text/html, text/event-stream"],
+            ),
+            ("HEAD", "/mcp", vec!["text/event-stream"]),
+        ] {
+            let response = guarded_request_with_accept(method, path, &accepts).await;
+            assert_eq!(
+                response.status(),
+                axum::http::StatusCode::UNAUTHORIZED,
+                "{method} {path} {accepts:?}"
+            );
+            assert!(
+                response
+                    .headers()
+                    .get(axum::http::header::LOCATION)
+                    .is_none()
             );
         }
     }
