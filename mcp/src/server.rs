@@ -17546,7 +17546,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "List durable managed agent onboardings for the authorized organization. Use next_cursor to continue pagination. This reads the same server-owned onboarding resources used by Seren Employees.",
+        description = "List durable managed agent onboardings for the authorized organization. Use next_cursor to continue pagination.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
