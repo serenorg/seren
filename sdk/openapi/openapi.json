@@ -20284,6 +20284,98 @@
           }
         }
       }
+    },
+    "/organizations/{organization_id}/analytics/sponsor-funnel": {
+      "get": {
+        "tags": [
+          "seller-analytics"
+        ],
+        "summary": "Read daily counts for managed agents hired through a company's link.",
+        "operationId": "get_sponsor_funnel",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "template_slug",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Organization perspective for company-link counts.",
+              "enum": [
+                "company",
+                "publisher"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Company-link counts by day, entry point and topic",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_SponsorFunnel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid report parameters"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Analytics reader required"
+          },
+          "404": {
+            "description": "Report not found"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -57452,6 +57544,171 @@
             "type": "string"
           }
         }
+      },
+      "DataResponse_SponsorFunnel": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Counts for managed agents hired through a company's link.",
+            "required": [
+              "organization_id",
+              "template_slug",
+              "view",
+              "from",
+              "to",
+              "totals",
+              "cells"
+            ],
+            "properties": {
+              "cells": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SponsorFunnelCell"
+                }
+              },
+              "from": {
+                "type": "string"
+              },
+              "organization_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "template_slug": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "totals": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SponsorFunnelTotal"
+                }
+              },
+              "view": {
+                "$ref": "#/components/schemas/SponsorFunnelView"
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "SponsorFunnelView": {
+        "type": "string",
+        "description": "Organization perspective for company-link counts.",
+        "enum": [
+          "company",
+          "publisher"
+        ]
+      },
+      "SponsorFunnelTotal": {
+        "type": "object",
+        "description": "An aggregate total; a null step counts chat windows shown.",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "step": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SponsorStep"
+              }
+            ]
+          }
+        }
+      },
+      "SponsorStep": {
+        "type": "string",
+        "description": "Count-only milestones for a hire reached through a company's link.",
+        "enum": [
+          "conversation_started",
+          "topic_selected",
+          "useful_result",
+          "handoff_offered",
+          "unanswered_question",
+          "meeting_requested",
+          "handoff_accepted",
+          "meeting_booked",
+          "qualified",
+          "mandate"
+        ]
+      },
+      "SponsorFunnelCell": {
+        "type": "object",
+        "description": "A daily count by entry point and topic. Counts below five are withheld.",
+        "required": [
+          "day",
+          "entry_point",
+          "reasons"
+        ],
+        "properties": {
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "day": {
+            "type": "string"
+          },
+          "entry_point": {
+            "$ref": "#/components/schemas/SponsorEntryPoint"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SellerAnalyticsReason"
+            }
+          },
+          "step": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SponsorStep"
+              }
+            ]
+          },
+          "topic_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SponsorEntryPoint": {
+        "type": "string",
+        "description": "Entry point where a managed agent was hired through a company's link.",
+        "enum": [
+          "window",
+          "page",
+          "mcp"
+        ]
       }
     },
     "securitySchemes": {
