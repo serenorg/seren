@@ -597,7 +597,7 @@ fn reload_request(
 const TEMPLATE_ROLLOUT_TIMEOUT_SECS: u64 = 600;
 const RELEASE_KEY_STORE_ONCE_NOTICE: &str = "Store it now. Seren will not show it again.";
 const DEFAULT_RELEASE_SETTINGS_FILE: &str = "seren-release.json";
-const CONSOLE_PUBLISHED_EMPLOYEES_URL: &str = "https://console.serendb.com/published-employees";
+const STUDIO_URL: &str = "https://employees.serendb.com";
 
 fn default_release_listed() -> bool {
     true
@@ -883,10 +883,7 @@ fn write_managed_release_held(
                     "Review pending holds: seren agent managed-held-releases {organization_id} list"
                 )?;
             }
-            writeln!(
-                stdout,
-                "Or in the Console: {CONSOLE_PUBLISHED_EMPLOYEES_URL}"
-            )?;
+            writeln!(stdout, "Or in Seren Studio: {STUDIO_URL}")?;
         }
     }
     Ok(())
@@ -4421,7 +4418,7 @@ mod tests {
         assert_eq!(pub_json["revision"], 3);
 
         // 2. Held (409 managed_agent_release_held): exits Ok(()), prints reason, changes,
-        //    CLI approve command and Console URL in table mode, and `{"outcome":"held", ...}` in JSON mode.
+        //    CLI approve command and Seren Studio URL in table mode, and `{"outcome":"held", ...}` in JSON mode.
         let held_details = json!({
             "held_release_id": held_id,
             "reason": "access_change",
@@ -4537,8 +4534,8 @@ mod tests {
                         "missing CLI approval command: {held_stdout}"
                     );
                     assert!(
-                        held_stdout.contains(CONSOLE_PUBLISHED_EMPLOYEES_URL),
-                        "missing Console page URL: {held_stdout}"
+                        held_stdout.contains(STUDIO_URL),
+                        "missing Seren Studio URL: {held_stdout}"
                     );
                 }
                 OutputFormat::Json => {
