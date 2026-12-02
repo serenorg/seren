@@ -399,7 +399,7 @@ See the [Seren Employee configuration guide](https://docs.serendb.com/guides/con
 
 Managed-agent Seren Passwords setup remains human-authorized. Its setup, status, and apply tools require a signed-in OAuth user session; API keys and agent identities cannot approve or mint their own persistent credential binding.
 
-The onboarding tools operate the same server-owned resource as hosted Seren Employees. They do not implement a separate assistant workflow or accept credentials. An assistant can help assemble a typed draft and explain the preview, but it must preserve explicit entry-mode, model, account, approval, and apply decisions. Core remains authoritative for validation, optimistic revisions, idempotency, deployment fencing, operation receipts, and recovery.
+The onboarding tools operate a server-owned resource. They do not implement a separate assistant workflow or accept credentials. An assistant can help assemble a typed draft and explain the preview, but it must preserve explicit entry-mode, model, account, approval, and apply decisions. Core remains authoritative for validation, optimistic revisions, idempotency, deployment fencing, operation receipts, and recovery.
 
 - `list_managed_agent_onboardings` and `get_managed_agent_onboarding` inspect durable state; use `get` to resume after interruption or an uncertain response
 - `create_managed_agent_onboarding` creates a typed draft with a stable idempotency key and does not deploy an employee
