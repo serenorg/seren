@@ -2,6 +2,26 @@
 
 Changes to Seren are documented in this file.
 
+## [0.20.0] - 2026-12-02
+
+### Added
+
+- MCP tools let an organization list its own publishers, delete a publisher, and read a publisher's earnings.
+- MCP tools let an Owner reorder or remove an Employee's live intro videos, read, set, and detach the Owner model credentials an Employee uses, preview and publish an Employee from a managed deployment, and list problems across hires of the Owner's Employees.
+- MCP `get_organization_analytics_sponsor_funnel` reads the hire funnel counts for a company's Employee link.
+- An Employee's picture can be uploaded from a Seren Storage object.
+- The hosted Employee MCP server can hire an Employee through a company's link: pass `sponsor` and omit `hire_name`.
+- Organization OAuth providers accept connection-specific settings, including `connection_api_base`, `default_access_token_ttl_seconds`, and the `form_token_client_auth` token revocation mode.
+
+### Changed
+
+- Held Employee releases and Employee publishing now point to Seren Studio instead of the Console.
+
+### Fixed
+
+- The Windows binary `seren-x86_64-pc-windows-msvc.exe` is now code signed by SerenAI Software, Inc, so Windows Smart App Control no longer blocks it. Earlier Windows binaries stay unsigned; download this release or a later one.
+- A browser that opens the hosted MCP server's `/mcp` or `/employees/{slug}` address is redirected to the Employee's page on serendb.com instead of receiving an authentication error.
+
 ## [0.18.0] - 2026-11-28
 
 ### Added
