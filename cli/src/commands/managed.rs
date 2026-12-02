@@ -218,19 +218,19 @@ pub enum ManagedAction {
         #[command(subcommand)]
         action: TemplateProfileAction,
     },
-    /// Set the Owner's listing preference; approval and activation are also required for new hires
+    /// Set the Owner's listing preference; a listed Employee also needs a full-length picture
     ManagedTemplateListing {
         organization_id: Uuid,
         template: String,
         #[arg(long, action = clap::ArgAction::Set, required = true)]
         listed: bool,
     },
-    /// Resubmit a rejected Employee template for review
+    /// Ask Seren to review a rejected Employee template again
     ManagedTemplateReview {
         organization_id: Uuid,
         template: String,
     },
-    /// Publish a managed template release using a key scoped to managed-agent-template:publish
+    /// Publish a managed template release; run `seren auth login` first, or use a release pass
     ManagedPublishTemplateRelease {
         organization_id: Uuid,
         template: String,
