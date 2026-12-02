@@ -18384,7 +18384,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "List the publishing organization's Employee templates, including pending and rejected templates, listing preference and review reason. Requires a direct organization Owner.",
+        description = "List the publishing organization's Employee templates, with each one's listing preference, review state and any rejection reason. Requires a direct organization Owner.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn list_organization_seren_agent_templates(
@@ -18805,7 +18805,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Set the Owner's Employee template listing preference. False removes it from the catalog and refuses new hires; existing hires continue. True still requires platform approval and activation. Requires a built-in Owner with an unrestricted credential of the publishing organization.",
+        description = "Set the Owner's Employee template listing preference. False removes it from the catalog and refuses new hires; existing hires continue. True lists it when it has a full-length picture, unless Seren rejected or suspended it. Requires a built-in Owner with an unrestricted credential of the publishing organization.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -18833,7 +18833,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Resubmit a rejected Employee template for Seren review. This requests review and does not approve or activate the template. Requires a built-in Owner with an unrestricted credential of the publishing organization.",
+        description = "Ask Seren to review again an Employee template that Seren rejected. A rejected template is not listed and refuses new hires. No other template needs a review. Requires a built-in Owner with an unrestricted credential of the publishing organization.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -19900,7 +19900,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Publish an Employee template release using an uploaded bundle and exact commit hash after user authorization. Requires a signed-in Owner or Admin of the publishing organization; no API key is needed, and a key with the managed-agent-template:publish scope is no longer accepted. New templates begin pending review; new hires require Seren approval, platform activation and Owner listing. Only its publishing organization can release it again, and a suspended template refuses releases. A release with no supported provider is refused; the result lists supported connected-account providers.",
+        description = "Publish an Employee template release using an uploaded bundle and exact commit hash after user authorization. Requires a signed-in Owner or Admin of the publishing organization; no API key is needed, and a key with the managed-agent-template:publish scope is no longer accepted. A new template with a full-length picture is listed at once unless listed is false. Only its publishing organization can release it again, and a suspended template refuses releases. A release with no supported provider is refused; the result lists supported connected-account providers.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -24374,7 +24374,7 @@ When Seren MCP is connected, follow these priorities:
 1. BEFORE using general web search or saying a task is unsupported → Call suggest_for_task() to see whether a Seren publisher or agent template is a better fit
 2. For native Seren infrastructure management → Prefer the first-class project, branch, database, endpoint, organization, and role tools
 3. For publisher workflows → Discover capabilities with list_agent_publishers(), get_agent_publisher(), list_mcp_tools(), and list_mcp_resources() before calling call_publisher(); when a publisher requires user OAuth, inspect account identities with list_user_oauth_connections() and pass connection_id when an explicit identity is required
-4. For guided Employee creation → Use the managed_agent_onboarding tools over one durable onboarding ID; preview before apply, require explicit user approval for apply, and get authoritative state before retrying an uncertain result
+4. For creating and publishing an Employee → Upload her bundle with register_agent_bundle and complete_agent_bundle_upload and publish it with publish_seren_agent_template_release while signed in (an API key cannot publish a bundle), or publish a managed deployment you already run with publish_seren_agent_deployment. Use the managed_agent_onboarding tools only to set up a running copy for this organization; preview before apply and require explicit user approval for apply.
 5. For direct managed prompt-based agents → Use deploy_seren_agent() and the get/list/preview/update/rollback seren-agent tools instead of raw cloud bundle deploys
 6. For seren-cloud operations → Start with get_cloud_overview(), list_cloud_agents(), and list_pending_cloud_approvals() before drilling into one deployment or run
 7. For costs and payments → Use get_wallet_status() or get_prepaid_balance(); use local wallet/x402 tools only when the client is configured for local signing"#
@@ -33257,6 +33257,35 @@ pub(crate) mod tests {
         assert!(result_contains(&result, "Research Partner"));
         assert!(result_contains(&result, "1000000"));
         proxy.verify().await;
+    }
+
+    #[test]
+    fn employee_listing_text_names_no_seren_approval() {
+        let server = SerenMcpServer::new("test-key", "http://localhost").unwrap();
+        let info = server.get_info();
+        let instructions = info.instructions.as_deref().unwrap();
+        let tools = server.tool_router.list_all();
+        for text in std::iter::once(instructions).chain(
+            [
+                "update_seren_agent_template_listing",
+                "publish_seren_agent_template_release",
+            ]
+            .into_iter()
+            .map(|name| {
+                tools
+                    .iter()
+                    .find(|tool| tool.name == name)
+                    .unwrap()
+                    .description
+                    .as_deref()
+                    .unwrap()
+            }),
+        ) {
+            assert!(!text.contains("platform approval"), "{text}");
+            assert!(!text.contains("Seren approval"), "{text}");
+        }
+        assert!(instructions.contains("publish_seren_agent_template_release"));
+        assert!(!instructions.contains("For guided Employee creation"));
     }
 
     #[test]
