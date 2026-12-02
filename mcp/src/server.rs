@@ -3233,6 +3233,23 @@ pub struct OrganizationAnalyticsVisitsParams {
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct OrganizationAnalyticsSponsorFunnelParams {
+    /// The organization whose company-link counts to read.
+    pub organization_id: Uuid,
+    /// The Employee template slug.
+    pub template_slug: String,
+    /// Read counts from the company or publisher perspective.
+    pub view: seren::GetSponsorFunnelView,
+    /// First included UTC day, YYYY-MM-DD. Defaults to 30 days before today.
+    #[serde(default)]
+    pub from: Option<String>,
+    /// Exclusive end UTC day, YYYY-MM-DD. Defaults to tomorrow.
+    #[serde(default)]
+    pub to: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AdminSellerAnalyticsProductsParams {
     /// The organization that sells the products.
     pub organization_id: Uuid,
@@ -19525,6 +19542,31 @@ API endpoint: {endpoint}",
                 params.source,
                 params.start.as_deref(),
                 params.timezone.as_deref(),
+            )
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "Read an organization's company-link funnel counts for an Employee, from the company or publisher perspective. Returns totals and daily counts by entry point and topic. Daily counts below five are withheld as null, never zero. Days are UTC and the end day is exclusive. Requires the organization's Owner or Admin.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_organization_analytics_sponsor_funnel(
+        &self,
+        Parameters(params): Parameters<OrganizationAnalyticsSponsorFunnelParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .get_sponsor_funnel(
+                &params.organization_id,
+                params.from.as_deref(),
+                &params.template_slug,
+                params.to.as_deref(),
+                params.view,
             )
             .into_mcp_result()
             .await?
