@@ -154,6 +154,8 @@ Pre-built `seren` binaries are published on GitHub Releases for each tagged vers
 
 Each release ships `seren` for macOS, Linux, and Windows. The MCP server is included in the same binary.
 
+Starting with v0.20.0, the Windows binary is code signed by SerenAI Software, Inc, so Windows Smart App Control lets it run. Earlier Windows binaries are unsigned and Smart App Control blocks them. Each release lists SHA-256 checksums for every binary in `SHA256SUMS.txt`.
+
 The Rust SDK is not yet published to crates.io. Use the tagged Git dependency shown above or a path dependency.
 
 ## Development
