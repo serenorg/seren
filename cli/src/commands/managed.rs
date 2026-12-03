@@ -2426,7 +2426,7 @@ pub async fn execute(action: ManagedAction, ctx: &CommandContext) -> Result<()> 
             )),
         },
         ManagedAction::ManagedTemplates { organization_id } => {
-            respond!(client.list_organization_managed_agent_templates(&organization_id));
+            respond!(client.list_organization_managed_agent_templates(&organization_id, None));
         }
         ManagedAction::ManagedTemplateProfile { action } => match action {
             TemplateProfileAction::Get {
@@ -2504,6 +2504,8 @@ pub async fn execute(action: ManagedAction, ctx: &CommandContext) -> Result<()> 
                 ctx.require_user_session("Approving a release source")
                     .await?;
                 let request = seren::CreateManagedAgentReleaseSourceRequest::SignedRun {
+                    files_withheld_templates: vec![],
+                    first_release_approved_templates: vec![],
                     label,
                     ci_product: product.into(),
                     issuer,
@@ -2521,6 +2523,8 @@ pub async fn execute(action: ManagedAction, ctx: &CommandContext) -> Result<()> 
             } => {
                 ctx.require_user_session("Creating a release key").await?;
                 let request = seren::CreateManagedAgentReleaseSourceRequest::ReleaseKey {
+                    files_withheld_templates: vec![],
+                    first_release_approved_templates: vec![],
                     label,
                     expires_in_days: days,
                     templates,

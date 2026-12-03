@@ -8601,7 +8601,7 @@
               "null"
             ],
             "items": {},
-            "description": "Values bound in order to `$1..$n`: null, booleans, integers, floats, strings,\narrays of strings (`text[]`) and objects (`jsonb`). A query with parameters must be\na single statement. Cast a parameter in SQL when its column type differs."
+            "description": "Values bound in order to `$1..$n`: null, booleans, integers, floats, strings,\nhomogeneous arrays of strings (`text[]`), integers (`int8[]`), floats (`float8[]`)\nor booleans (`bool[]`), and objects (`jsonb`). A query with parameters must be\na single statement. Cast a parameter in SQL when its column type differs."
           },
           "project_id": {
             "type": [

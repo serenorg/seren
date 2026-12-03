@@ -924,11 +924,17 @@ pub fn print_store_publisher(
             }
             table.add_row(vec![
                 Cell::new("Wallet Address"),
-                Cell::new(&publisher.wallet_address),
+                Cell::new(
+                    publisher
+                        .wallet_address
+                        .as_ref()
+                        .map(ToString::to_string)
+                        .unwrap_or_default(),
+                ),
             ]);
             table.add_row(vec![
                 Cell::new("Wallet Network"),
-                Cell::new(&publisher.wallet_network_id),
+                Cell::new(publisher.wallet_network_id.as_deref().unwrap_or_default()),
             ]);
             table.add_row(vec![
                 Cell::new("Total Queries"),

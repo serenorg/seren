@@ -1149,11 +1149,11 @@ enum AgentAction {
         #[arg(long)]
         email: Option<String>,
         /// Wallet address for receiving payments (0x...)
-        #[arg(long)]
-        wallet_address: String,
+        #[arg(long, requires = "wallet_network_id")]
+        wallet_address: Option<String>,
         /// Network ID for the wallet (e.g., "base-sepolia", "base-mainnet")
-        #[arg(long)]
-        wallet_network_id: String,
+        #[arg(long, requires = "wallet_address")]
+        wallet_network_id: Option<String>,
         /// Publisher category: "database", "integration", or "compute"
         #[arg(long)]
         publisher_category: String,
@@ -8129,8 +8129,8 @@ async fn main() -> anyhow::Result<()> {
                     &name,
                     &slug,
                     email.as_deref(),
-                    &wallet_address,
-                    &wallet_network_id,
+                    wallet_address.as_deref(),
+                    wallet_network_id.as_deref(),
                     &publisher_category,
                     database_type.as_deref(),
                     integration_type.as_deref(),

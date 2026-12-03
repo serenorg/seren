@@ -2102,6 +2102,285 @@
         ]
       }
     },
+    "/deployments/{id}/briefs": {
+      "post": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Record and send a consented summary for a managed agent hired through a company's link.",
+        "operationId": "seren_agent_send_visitor_brief",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Replay key for this write, 1 to 255 visible ASCII characters",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendVisitorBriefRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Outcome of the summary request. The response must not be cached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_SendVisitorBriefOutcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or missing Idempotency-Key"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "The credential is not a runtime key"
+          },
+          "404": {
+            "description": "Deployment not found"
+          },
+          "409": {
+            "description": "The Idempotency-Key was already used for a different request"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/deployments/{id}/briefs/marks": {
+      "post": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Act on a summary for a managed agent hired through a company's link.",
+        "operationId": "seren_agent_mark_visitor_brief",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkVisitorBriefRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Whether the action was recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_VisitorBriefActionOutcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "The action is unavailable to this running turn"
+          },
+          "404": {
+            "description": "Deployment not found"
+          },
+          "409": {
+            "description": "The request conflicts with current state"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/deployments/{id}/briefs/messages": {
+      "post": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Act on a summary for a managed agent hired through a company's link.",
+        "operationId": "seren_agent_message_company",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Replay key for this write",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisitorBriefMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Whether the action was recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_VisitorBriefActionOutcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "The action is unavailable to this running turn"
+          },
+          "404": {
+            "description": "Deployment not found"
+          },
+          "409": {
+            "description": "The request conflicts with current state"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/deployments/{id}/briefs/relay": {
+      "post": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Act on a summary for a managed agent hired through a company's link.",
+        "operationId": "seren_agent_relay_to_visitor",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Replay key for this write",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisitorBriefMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Whether the action was recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_VisitorBriefActionOutcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "The action is unavailable to this running turn"
+          },
+          "404": {
+            "description": "Deployment not found"
+          },
+          "409": {
+            "description": "The request conflicts with current state"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/deployments/{id}/browser-sites": {
       "get": {
         "tags": [
@@ -6612,7 +6891,7 @@
             "description": "Bad request"
           },
           "403": {
-            "description": "Managed deployment is opaque to this caller"
+            "description": "Managed deployment is opaque to this caller, or the requested bundle belongs to a template whose files are withheld from her Owner (`managed_agent_template_files_withheld`)"
           },
           "404": {
             "description": "Deployment not found"
@@ -6746,7 +7025,7 @@
             "description": "Bad request"
           },
           "403": {
-            "description": "Managed deployment is opaque to this caller"
+            "description": "Managed deployment is opaque to this caller, or the requested bundle belongs to a template whose files are withheld from her Owner (`managed_agent_template_files_withheld`)"
           },
           "404": {
             "description": "Deployment not found"
@@ -6806,7 +7085,7 @@
             "description": "Bad request"
           },
           "403": {
-            "description": "Managed deployment is opaque to this caller"
+            "description": "Managed deployment is opaque to this caller, or the requested bundle belongs to a template whose files are withheld from her Owner (`managed_agent_template_files_withheld`)"
           },
           "404": {
             "description": "Deployment not found"
@@ -9391,6 +9670,66 @@
           },
           "409": {
             "description": "Settings changed before this request completed"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/deployments/{id}/sponsor-steps": {
+      "post": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Record a milestone for a managed agent hired through a company's link.",
+        "operationId": "seren_agent_record_sponsor_step",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordSponsorStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Whether the milestone was recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_RecordSponsorStepOutcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Runtime credential required"
+          },
+          "404": {
+            "description": "Deployment not found"
           }
         },
         "security": [
@@ -12346,7 +12685,7 @@
         "tags": [
           "seren-agent"
         ],
-        "summary": "Return the template's intro video. Answers a single byte range. Suspended\nprofiles and templates return 404.",
+        "summary": "Return the template's intro video. Answers a single byte range. Suspended\nprofiles and templates return 404. A draft template's video is not served\nbefore its first release.",
         "operationId": "get_managed_agent_template_intro_video_file",
         "parameters": [
           {
@@ -12445,7 +12784,7 @@
         "tags": [
           "seren-agent"
         ],
-        "summary": "Return the captions of the template's intro video as WebVTT. A video without\ncaptions (`has_captions` false in the template list) returns an empty WebVTT file.",
+        "summary": "Return the captions of the template's intro video as WebVTT. A video without\ncaptions (`has_captions` false in the template list) returns an empty WebVTT file.\nA draft template's video is not served before its first release.",
         "operationId": "get_managed_agent_template_intro_video_captions",
         "parameters": [
           {
@@ -12505,7 +12844,7 @@
         "tags": [
           "seren-agent"
         ],
-        "summary": "Return the still shown before the template's intro video plays.",
+        "summary": "Return the still shown before the template's intro video plays. A draft\ntemplate's video is not served before its first release.",
         "operationId": "get_managed_agent_template_intro_video_poster",
         "parameters": [
           {
@@ -12851,7 +13190,7 @@
             }
           },
           "404": {
-            "description": "Template not found, suspended, or taken off the catalog by its Owner (new hires by anyone outside the publishing organization), the company's handle does not resolve to an available company link (`managed_agent_sponsor_link_not_found`), connected account not found, or the Employee needs a sandbox runtime class Seren doesn't offer (`runtime_class_not_found`; `details.runtime_class` names it and `details.offered` lists the offered classes)",
+            "description": "Template not found, suspended, taken off the catalog by its Owner, or has no picture (new hires by anyone outside the publishing organization), the company's handle does not resolve to an available company link (`managed_agent_sponsor_link_not_found`), connected account not found, or the Employee needs a sandbox runtime class Seren doesn't offer (`runtime_class_not_found`; `details.runtime_class` names it and `details.offered` lists the offered classes)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12861,7 +13200,7 @@
             }
           },
           "409": {
-            "description": "The template is waiting for platform review (`managed_agent_template_not_approved`), a hire is in progress, a live hire already uses that name (`managed_agent_hire_name_taken`), the account must be reconnected, the hirer's email address is unconfirmed (`owner_email_unverified`; `details.email` names the address and `details.confirmation_email` reports confirmation delivery), the template's setup is unavailable (`template_artifact_unavailable`), its setup does not match the published revision (`template_artifact_mismatch`), a required service has changed (`managed_agent_template_unavailable`), or a run kind is priced below its minimum (`run_fee_below_minimum`)",
+            "description": "Seren took the template off serendb.com (`managed_agent_template_not_approved`), a hire is in progress, a live hire already uses that name (`managed_agent_hire_name_taken`), the account must be reconnected, the hirer's email address is unconfirmed (`owner_email_unverified`; `details.email` names the address and `details.confirmation_email` reports confirmation delivery), the template's setup is unavailable (`template_artifact_unavailable`), its setup does not match the published revision (`template_artifact_mismatch`), a required service has changed (`managed_agent_template_unavailable`), or a run kind is priced below its minimum (`run_fee_below_minimum`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -13624,7 +13963,7 @@
             "description": "The settings ask for a sandbox runtime class Seren doesn't offer (`runtime_class_not_found`)"
           },
           "409": {
-            "description": "The slug is reserved (`managed_agent_template_slug_reserved`), another template uses the slug as its page address (`managed_agent_template_page_slug_taken`), a new slug's organization has no public name (`publisher_name_required`) or store address (`publisher_handle_required`), another test run or hire of this template by the caller is still being set up (`hire_in_progress`), or the test hire could not be set up"
+            "description": "The slug is reserved (`managed_agent_template_slug_reserved`), another template uses the slug as its page address (`managed_agent_template_page_slug_taken`), a new slug's organization has no public name (`publisher_name_required`) or store address (`publisher_handle_required`, with `missing` in `details`), another test run or hire of this template by the caller is still being set up (`hire_in_progress`), or the test hire could not be set up"
           }
         },
         "security": [
@@ -16725,13 +17064,197 @@
         "type": "string",
         "pattern": "^#[0-9A-Fa-f]{6}$"
       },
+      "BrowserActionFailure": {
+        "type": "object",
+        "required": [
+          "reason_code"
+        ],
+        "properties": {
+          "command": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BrowserSignInCommand"
+              }
+            ]
+          },
+          "context": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BrowserFailureContext"
+              }
+            ]
+          },
+          "keep_origin_index": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "landing": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BrowserLanding"
+              }
+            ]
+          },
+          "login_response_seen": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "reason_code": {
+            "$ref": "#/components/schemas/BrowserActionRefusalCode"
+          }
+        }
+      },
+      "BrowserActionKind": {
+        "type": "string",
+        "description": "The requested protected operation; contains no caller inputs.",
+        "enum": [
+          "fill_secret",
+          "account_result",
+          "owner_submit_handoff",
+          "payment_result",
+          "payment_approval_handoff",
+          "challenge_handoff",
+          "click",
+          "navigate",
+          "observe",
+          "type_code",
+          "keep_sign_in",
+          "new_password",
+          "begin_registration",
+          "fill_registration_field",
+          "set_up_one_time_code",
+          "sign_in_override",
+          "account_outcome"
+        ]
+      },
+      "BrowserActionRefusal": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BrowserActionFailure"
+          },
+          {
+            "type": "object",
+            "required": [
+              "action",
+              "correlation_id"
+            ],
+            "properties": {
+              "action": {
+                "$ref": "#/components/schemas/BrowserActionKind"
+              },
+              "correlation_id": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "Value-free diagnostics for one refused protected browser operation."
+      },
+      "BrowserActionRefusalCode": {
+        "type": "string",
+        "description": "Closed causes for protected browser action refusals.",
+        "enum": [
+          "browser_navigation_unavailable",
+          "keep_sign_in_challenge_pending",
+          "keep_sign_in_addresses_invalid",
+          "keep_sign_in_not_at_success_address",
+          "keep_sign_in_frame_unreadable",
+          "keep_sign_in_storage_export_failed",
+          "keep_sign_in_cookies_unreadable",
+          "keep_sign_in_cookie_partition_unsupported",
+          "keep_sign_in_state_too_large",
+          "keep_sign_in_command_timeout",
+          "keep_sign_in_merge_failed",
+          "new_password_not_at_success_address",
+          "handoff_expired",
+          "browser_protected_page_closed",
+          "browser_session_unavailable",
+          "browser_lease_unavailable",
+          "browser_authenticator_unconfirmed",
+          "browser_challenge_required",
+          "browser_account_refused",
+          "browser_state_unavailable",
+          "browser_command_failed",
+          "browser_context_creation_failed",
+          "browser_state_copy_failed",
+          "browser_landing_http_error",
+          "browser_landing_no_form",
+          "browser_form_restore_timeout",
+          "browser_egress_refused",
+          "browser_caller_disconnected",
+          "browser_authority_unavailable",
+          "browser_wrong_host",
+          "browser_command_timeout",
+          "browser_navigation_timeout",
+          "browser_invalid_action",
+          "browser_raw_control_unavailable",
+          "browser_field_unavailable",
+          "browser_password_declaration_required",
+          "browser_password_host_refused",
+          "browser_password_fields_refused",
+          "browser_password_rules_mismatch",
+          "browser_password_permission_required",
+          "browser_password_login_required",
+          "browser_password_conflict",
+          "browser_password_vault_locked",
+          "browser_password_registration_unavailable",
+          "browser_password_save_unavailable",
+          "sign_in_override_forbidden",
+          "sign_in_outcome_invalid",
+          "browser_sign_in_unavailable",
+          "browser_link_not_sent",
+          "browser_destination_policy_unavailable",
+          "browser_destination_policy_invalid",
+          "browser_page_disconnected",
+          "browser_page_detached",
+          "browser_enforcement_stopped",
+          "browser_page_worker_stopped",
+          "browser_navigation_aborted",
+          "browser_navigation_blocked",
+          "browser_navigation_failed",
+          "browser_navigation_command_failed"
+        ]
+      },
       "BrowserDisplay": {
         "type": "string",
-        "description": "Display mode for the managed Chromium browser.",
+        "description": "Managed browsers execute headed. New requests must select headed.",
         "enum": [
           "headless",
           "headed"
         ]
+      },
+      "BrowserFailureContext": {
+        "type": "object",
+        "required": [
+          "stage"
+        ],
+        "properties": {
+          "http_status": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "stage": {
+            "$ref": "#/components/schemas/BrowserOperationStage"
+          }
+        }
       },
       "BrowserHandoffOutcome": {
         "type": "string",
@@ -16752,11 +17275,106 @@
           "payment_approval"
         ]
       },
+      "BrowserLanding": {
+        "type": "object",
+        "description": "The only page-address diagnostic allowed in script output and runtime logs.",
+        "required": [
+          "host",
+          "path",
+          "matched_success_prefix"
+        ],
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "matched_success_prefix": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
       "BrowserLinks": {
         "type": "string",
         "enum": [
           "any",
           "sent_only"
+        ]
+      },
+      "BrowserOperationStage": {
+        "type": "string",
+        "description": "Value-free stage and status retained in the run record and script refusal.",
+        "enum": [
+          "authorize",
+          "fence",
+          "preflight",
+          "copy_state",
+          "open_context",
+          "navigate",
+          "wait_form",
+          "restore",
+          "fill",
+          "submit",
+          "await_result",
+          "keep",
+          "handoff",
+          "form_match",
+          "combobox_restore",
+          "datepicker_restore",
+          "final_verification",
+          "spa_restore",
+          "native_field_restore",
+          "toggle_restore"
+        ]
+      },
+      "BrowserSignInCommand": {
+        "type": "string",
+        "description": "Browser commands permitted in retained sign-in diagnostics.",
+        "enum": [
+          "Target.setAutoAttach",
+          "Target.getTargets",
+          "Target.getBrowserContexts",
+          "Target.disposeBrowserContext",
+          "Target.detachFromTarget",
+          "Target.createBrowserContext",
+          "Storage.setCookies",
+          "Runtime.runIfWaitingForDebugger",
+          "Runtime.evaluate",
+          "Runtime.callFunctionOn",
+          "Page.stopLoading",
+          "Page.removeScriptToEvaluateOnNewDocument",
+          "Page.enable",
+          "Page.createIsolatedWorld",
+          "Page.captureScreenshot",
+          "Page.addScriptToEvaluateOnNewDocument",
+          "Input.dispatchMouseEvent",
+          "Input.dispatchKeyEvent",
+          "Fetch.getResponseBody",
+          "Fetch.fulfillRequest",
+          "Fetch.failRequest",
+          "Fetch.continueResponse",
+          "Fetch.continueRequest",
+          "DOM.scrollIntoViewIfNeeded",
+          "DOM.resolveNode",
+          "DOM.requestNode",
+          "DOM.querySelector",
+          "DOM.getDocument",
+          "DOM.getBoxModel",
+          "DOM.describeNode",
+          "Browser.setPermission",
+          "Browser.setDownloadBehavior",
+          "Target.createTarget",
+          "Target.closeTarget",
+          "Target.attachToTarget",
+          "Emulation.setScriptExecutionDisabled",
+          "Network.setBypassServiceWorker",
+          "Fetch.enable",
+          "Page.navigate",
+          "Target.getTargetInfo",
+          "Page.getFrameTree",
+          "DOMStorage.getDOMStorageItems",
+          "Storage.getCookies"
         ]
       },
       "BrowserSiteDecisionChoice": {
@@ -17139,6 +17757,7 @@
       },
       "CloudConversationQueueState": {
         "type": "object",
+        "description": "Queue details supported by released clients; billing holds are described separately.",
         "required": [
           "state",
           "since",
@@ -19161,7 +19780,14 @@
                 "items": {
                   "$ref": "#/components/schemas/DeploymentChannelView"
                 },
-                "description": "Every channel, always in the same order. Telegram is listed only when\nthe employee has a Telegram bot."
+                "description": "Every channel, always in the same order. Telegram is listed when a bot\nis available or the hirer needs to reconnect."
+              },
+              "reconnections": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DeploymentChannelReconnection"
+                },
+                "description": "Channels that require renewed authorization, with instructions for the hirer."
               }
             }
           },
@@ -23824,6 +24450,37 @@
           }
         }
       },
+      "DataResponse_RecordSponsorStepOutcome": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "recorded"
+            ],
+            "properties": {
+              "recorded": {
+                "type": "boolean"
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
       "DataResponse_ReferralInvitesResponse": {
         "type": "object",
         "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
@@ -24090,6 +24747,61 @@
                 "propertyNames": {
                   "type": "string"
                 }
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "DataResponse_SendVisitorBriefOutcome": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Outcome of recording and sending a consented summary.",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "brief_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "meeting": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ManagedAgentVisitorBriefMeeting"
+                  }
+                ]
+              },
+              "specialist_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "$ref": "#/components/schemas/VisitorBriefStatus"
               }
             }
           },
@@ -27196,6 +27908,37 @@
           }
         }
       },
+      "DataResponse_VisitorBriefActionOutcome": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "recorded"
+            ],
+            "properties": {
+              "recorded": {
+                "type": "boolean"
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
       "DataResponse_bool": {
         "type": "object",
         "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
@@ -27342,6 +28085,21 @@
           "telegram"
         ]
       },
+      "DeploymentChannelReconnection": {
+        "type": "object",
+        "required": [
+          "channel",
+          "message"
+        ],
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/DeploymentChannel"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
       "DeploymentChannelStatus": {
         "type": "string",
         "enum": [
@@ -27383,7 +28141,14 @@
             "items": {
               "$ref": "#/components/schemas/DeploymentChannelView"
             },
-            "description": "Every channel, always in the same order. Telegram is listed only when\nthe employee has a Telegram bot."
+            "description": "Every channel, always in the same order. Telegram is listed when a bot\nis available or the hirer needs to reconnect."
+          },
+          "reconnections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeploymentChannelReconnection"
+            },
+            "description": "Channels that require renewed authorization, with instructions for the hirer."
           }
         }
       },
@@ -31462,8 +32227,21 @@
           "revision"
         ],
         "properties": {
+          "avatar_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Her picture address; null when she has none, Seren took her down or Seren hid her profile."
+          },
           "display_name": {
             "type": "string"
+          },
+          "job_title": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "revision": {
             "type": "integer",
@@ -33012,6 +33790,17 @@
           "calls"
         ],
         "properties": {
+          "browser_refusal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BrowserActionRefusal",
+                "description": "Diagnostics for a refused protected browser action."
+              }
+            ]
+          },
           "calls": {
             "type": "integer",
             "format": "int32",
@@ -35013,7 +35802,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ManagedAgentTemplateEgressRule"
-            }
+            },
+            "description": "Sites managed browsers may open. Their pages load HTTPS resources from other hosts automatically. Also defines trusted runtime destinations when `workload_egress` is enabled."
           },
           "owner_connection": {
             "$ref": "#/components/schemas/ManagedAgentTemplateOwnerConnection",
@@ -36960,6 +37750,43 @@
           "custom"
         ]
       },
+      "ManagedAgentVisitorBriefMeeting": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "url",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "link"
+                ]
+              },
+              "url": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "calendar"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Meeting option returned to a hirer for a consented summary."
+      },
       "ManagedAgentWebhookView": {
         "type": "object",
         "required": [
@@ -38390,6 +39217,28 @@
           "structure_invalid",
           "unavailable"
         ]
+      },
+      "MarkVisitorBriefRequest": {
+        "type": "object",
+        "description": "A company milestone for an existing summary.",
+        "required": [
+          "brief_id",
+          "mark",
+          "execution_id"
+        ],
+        "properties": {
+          "brief_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "execution_id": {
+            "type": "string"
+          },
+          "mark": {
+            "$ref": "#/components/schemas/VisitorBriefMark"
+          }
+        },
+        "additionalProperties": false
       },
       "MessageEventOwnerOutcome": {
         "oneOf": [
@@ -40212,6 +41061,39 @@
         },
         "additionalProperties": false
       },
+      "RecordSponsorStepOutcome": {
+        "type": "object",
+        "required": [
+          "recorded"
+        ],
+        "properties": {
+          "recorded": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RecordSponsorStepRequest": {
+        "type": "object",
+        "required": [
+          "step",
+          "execution_id"
+        ],
+        "properties": {
+          "execution_id": {
+            "type": "string"
+          },
+          "step": {
+            "$ref": "#/components/schemas/VisitorSponsorStep"
+          },
+          "topic_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "RecoveryStatus": {
         "type": "object",
         "description": "Automatic setup recovery for the selected revision.",
@@ -41269,6 +42151,113 @@
           }
         ],
         "description": "How a script's publisher request ended."
+      },
+      "SendVisitorBriefLine": {
+        "type": "object",
+        "description": "One labelled line of a consented summary.",
+        "required": [
+          "text",
+          "label"
+        ],
+        "properties": {
+          "checked_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "$ref": "#/components/schemas/VisitorBriefLineLabel"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SendVisitorBriefOutcome": {
+        "type": "object",
+        "description": "Outcome of recording and sending a consented summary.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "brief_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "meeting": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ManagedAgentVisitorBriefMeeting"
+              }
+            ]
+          },
+          "specialist_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/VisitorBriefStatus"
+          }
+        }
+      },
+      "SendVisitorBriefRequest": {
+        "type": "object",
+        "description": "Request body for recording and sending a consented summary.",
+        "required": [
+          "topic_key",
+          "lines",
+          "need",
+          "open_questions",
+          "next_step",
+          "recommended_action",
+          "execution_id"
+        ],
+        "properties": {
+          "execution_id": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SendVisitorBriefLine"
+            }
+          },
+          "need": {
+            "type": "string"
+          },
+          "next_step": {
+            "type": "string"
+          },
+          "open_questions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "recommended_action": {
+            "type": "string"
+          },
+          "topic_key": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "SetAddonEnabledRequest": {
         "type": "object",
@@ -44591,6 +45580,77 @@
           "applied",
           "failed",
           "expired"
+        ]
+      },
+      "VisitorBriefActionOutcome": {
+        "type": "object",
+        "required": [
+          "recorded"
+        ],
+        "properties": {
+          "recorded": {
+            "type": "boolean"
+          }
+        }
+      },
+      "VisitorBriefLineLabel": {
+        "type": "string",
+        "description": "Provenance label on one line of a visitor brief.",
+        "enum": [
+          "visitor_words",
+          "verified",
+          "hypothesis"
+        ]
+      },
+      "VisitorBriefMark": {
+        "type": "string",
+        "description": "Milestones recorded by the company hire for a visitor brief.",
+        "enum": [
+          "meeting_booked",
+          "qualified",
+          "mandate"
+        ]
+      },
+      "VisitorBriefMessageRequest": {
+        "type": "object",
+        "description": "A message about an existing summary.",
+        "required": [
+          "brief_id",
+          "message",
+          "execution_id"
+        ],
+        "properties": {
+          "brief_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "execution_id": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "VisitorBriefStatus": {
+        "type": "string",
+        "description": "Delivery status of a consented summary.",
+        "enum": [
+          "sent",
+          "try_again",
+          "unavailable"
+        ]
+      },
+      "VisitorSponsorStep": {
+        "type": "string",
+        "description": "Milestones a visitor run may explicitly record.",
+        "enum": [
+          "topic_selected",
+          "useful_result",
+          "handoff_offered",
+          "unanswered_question",
+          "meeting_requested"
         ]
       },
       "WhyName": {

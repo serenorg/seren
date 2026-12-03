@@ -292,6 +292,46 @@ impl Client {
         }
     }
 
+    /// Answer a build order's pending creator action with a file.
+    #[allow(clippy::result_large_err)]
+    pub async fn finish_managed_agent_build_order_with_file(
+        &self,
+        organization_id: &uuid::Uuid,
+        slug: &str,
+        file_name: &str,
+        file: Vec<u8>,
+    ) -> Result<ResponseValue<DataResponseBuildOrderFinished>, Error<()>> {
+        use progenitor_client::{ClientHooks, ClientInfo, OperationInfo};
+
+        let form = reqwest::multipart::Form::new().part(
+            "file",
+            reqwest::multipart::Part::bytes(file).file_name(file_name.to_string()),
+        );
+        let url = format!(
+            "{}/organizations/{organization_id}/templates/{}/build-order/finished",
+            self.baseurl.trim_end_matches('/'),
+            progenitor_client::encode_path(slug),
+        );
+        let mut request = self
+            .client
+            .post(url)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .header("api-version", <Self as ClientInfo<()>>::api_version())
+            .multipart(form)
+            .build()?;
+        let info = OperationInfo {
+            operation_id: "finish_managed_agent_build_order",
+        };
+        self.pre(&mut request, &info).await?;
+        let result = self.exec(request, &info).await;
+        self.post(&result, &info).await?;
+        let response = result?;
+        match response.status().as_u16() {
+            202 => ResponseValue::from_response(response).await,
+            _ => Err(Error::UnexpectedResponse(response)),
+        }
+    }
+
     /// Upload or replace a published add-on's square picture.
     /// `content_type` declares the multipart file MIME type (PNG or JPEG);
     /// Core validates the declaration and the actual image and re-encodes it.
@@ -3097,6 +3137,11 @@ mod tests {
                 "upload_managed_agent_addon_thumbnail",
                 "#/components/schemas/DataResponse_ManagedAgentAddonThumbnail",
             ),
+            (
+                "/organizations/{organization_id}/templates/{slug}/build-order/finished",
+                "finish_managed_agent_build_order",
+                "#/components/schemas/DataResponse_BuildOrderFinished",
+            ),
         ] {
             let operation = &spec["paths"][path]["post"];
             assert_eq!(operation["operationId"], operation_id, "{path}");
@@ -3106,10 +3151,15 @@ mod tests {
                     .is_some(),
                 "POST {path} must remain a multipart operation",
             );
+            let status = if operation_id == "finish_managed_agent_build_order" {
+                "202"
+            } else {
+                "200"
+            };
             assert_eq!(
-                operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+                operation["responses"][status]["content"]["application/json"]["schema"]["$ref"],
                 response,
-                "the hand-written {operation_id} parses this response on 200",
+                "the hand-written {operation_id} parses this response on {status}",
             );
         }
     }
@@ -3129,6 +3179,7 @@ mod tests {
                         "/users/me/avatar"
                             | "/organizations/{organization_id}/templates/{slug}/avatar"
                             | "/organizations/{organization_id}/addons/{name}/thumbnail"
+                            | "/organizations/{organization_id}/templates/{slug}/build-order/finished"
                     )
                 {
                     continue;
@@ -3829,6 +3880,8 @@ mod tests {
             .create_managed_agent_release_source(
                 &organization_id,
                 &crate::CreateManagedAgentReleaseSourceRequest::SignedRun {
+                    files_withheld_templates: vec![],
+                    first_release_approved_templates: vec![],
                     label: "Main CI".into(),
                     ci_product: crate::ReleaseCiProduct::GithubActions,
                     issuer: None,
@@ -3849,6 +3902,8 @@ mod tests {
             .create_managed_agent_release_source(
                 &organization_id,
                 &crate::CreateManagedAgentReleaseSourceRequest::ReleaseKey {
+                    files_withheld_templates: vec![],
+                    first_release_approved_templates: vec![],
                     label: "Temporary key".into(),
                     expires_in_days: 14,
                     templates: vec!["analyst".into()],
@@ -3981,7 +4036,7 @@ mod tests {
         assert_eq!(refused.status, crate::HeldReleaseStatus::Refused);
 
         let templates = client
-            .list_organization_managed_agent_templates(&organization_id)
+            .list_organization_managed_agent_templates(&organization_id, None)
             .await
             .unwrap()
             .into_inner()

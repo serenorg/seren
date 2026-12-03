@@ -130,6 +130,44 @@
           }
         ]
       }
+    },
+    "/v1/realtime": {
+      "get": {
+        "tags": [
+          "publishers"
+        ],
+        "summary": "Open a run-funded voice session for the release's voice model.\nRuntime clients use Bearer authentication. Browser clients offer the `seren-realtime`\nand `seren-realtime-ticket.<run-model-key>` subprotocols; each ticket opens one session.\nThe session stops when its balance or budget runs out, or its key expires.",
+        "operationId": "seren_models_realtime",
+        "parameters": [
+          {
+            "name": "model",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "Realtime voice session."
+          },
+          "402": {
+            "description": "Balance or budget exhausted."
+          },
+          "403": {
+            "description": "Voice is not authorized."
+          },
+          "503": {
+            "description": "Voice is unavailable."
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
     }
   },
   "components": {
