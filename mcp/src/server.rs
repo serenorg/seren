@@ -3025,6 +3025,13 @@ pub struct OrganizationTemplatesParams {
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct CreateSerenAgentTemplateDraftParams {
+    pub organization_id: Uuid,
+    pub request: seren::CreateManagedAgentTemplateDraftRequest,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct OwnedSerenAgentTemplateParams {
     pub organization_id: Uuid,
     pub slug: String,
@@ -18424,6 +18431,30 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
+        description = "Create an unpublished draft Employee with her name, title and address before her first release. Set her profile with update_seren_agent_template_profile and her picture with upload_seren_agent_template_avatar or generate_seren_agent_template_avatar. She is not listed or hireable until a release is published.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn create_seren_agent_template_draft(
+        &self,
+        Parameters(params): Parameters<CreateSerenAgentTemplateDraftParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_writes_allowed(&extensions)?;
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .create_managed_agent_template_draft(&params.organization_id, &params.request)
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
         description = "List the publishing organization's Employee templates, with each one's listing preference, review state and any rejection reason. Requires a direct organization Owner.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -31866,11 +31897,62 @@ pub(crate) mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn create_seren_agent_template_draft_sends_snapshot_request() {
+        use wiremock::matchers::{body_json, header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let proxy = MockServer::start().await;
+        let id = Uuid::from_u128(42);
+        let request = serde_json::json!({"slug": "example", "display_name": "Example", "job_title": "Assistant", "pronouns": "she/her"});
+        let response = serde_json::json!({"data": {"slug": "example", "display_name": "Example", "job_title": "Assistant", "pronouns": "she/her", "publisher_missing": ["name", "store_address"]}});
+        Mock::given(method("POST"))
+            .and(path(format!("/organizations/{id}/templates")))
+            .and(header("authorization", "Bearer owner-key"))
+            .and(body_json(request.clone()))
+            .respond_with(ResponseTemplate::new(201).set_body_json(response.clone()))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+        let server = SerenMcpServer::new("owner-key", &proxy.uri()).unwrap();
+        for extensions in [
+            extensions_with_headers(&[("x-read-only", "true")]),
+            extensions_with_auth_context(crate::SerenRequestAuthContext {
+                user_id: id,
+                email: None,
+                credential: crate::SerenRequestCredential::AgentApiKey {
+                    api_key_id: None,
+                    agent_identity_id: Some(id),
+                },
+            }),
+        ] {
+            let params = serde_json::from_value(
+                serde_json::json!({"organization_id": id, "request": request}),
+            )
+            .unwrap();
+            assert!(
+                server
+                    .create_seren_agent_template_draft(Parameters(params), extensions)
+                    .await
+                    .is_err()
+            );
+        }
+        let params =
+            serde_json::from_value(serde_json::json!({"organization_id": id, "request": request}))
+                .unwrap();
+        let result = server
+            .create_seren_agent_template_draft(Parameters(params), Extensions::default())
+            .await
+            .unwrap();
+        assert_eq!(template_catalog_result_json(result), response);
+        proxy.verify().await;
+    }
+
     #[test]
     fn managed_agent_owner_tools_publish_correct_mutation_annotations() {
         let server = SerenMcpServer::new("test-key", "http://localhost").unwrap();
         let tools = server.tool_router.list_all();
         for (name, read_only) in [
+            ("create_seren_agent_template_draft", false),
             ("list_organization_seren_agent_templates", true),
             ("get_seren_agent_template_profile", true),
             ("get_seren_agent_template_run_fee", true),
