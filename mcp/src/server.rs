@@ -7535,6 +7535,10 @@ const QUERY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 /// Marketplace and publisher endpoints can be slower than basic project operations.
 const API_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// Picture generation allows Core's 570-second overall deadline to finish,
+/// including saving the picture and returning its payment attribution.
+const PICTURE_GENERATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
+
 /// Longest deadline a `call_publisher` caller may ask for (10 minutes). Larger
 /// `timeout_ms` values are capped here so a stuck publisher can't hold a call forever.
 const MAX_PUBLISHER_CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
@@ -18518,7 +18522,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Generate an Employee's full-length picture, or a new look described in words that keeps her face. Charged in SerenBucks at the price the API reports; tell your user the price and get approval first.",
+        description = "Generate an Employee's full-length picture, or a new look described in words that keeps her face. Charged in SerenBucks at the price the API reports; tell your user the price and get approval first. May take up to ten minutes. If communication fails, the outcome and charge are unknown: read the profile and wallet history before considering another paid request; never retry automatically.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -18533,7 +18537,7 @@ API endpoint: {endpoint}",
         ensure_writes_allowed(&extensions)?;
         ensure_managed_agent_owner_credential(&extensions)?;
         let response = self
-            .api_client(&extensions)?
+            .api_client_with_timeout(&extensions, PICTURE_GENERATION_TIMEOUT)?
             .make_picture(&params.organization_id, &params.slug, &params.request)
             .into_mcp_result()
             .await?
@@ -32331,6 +32335,105 @@ pub(crate) mod tests {
             assert_eq!(template_catalog_result_json(result), response);
         }
         proxy.verify().await;
+    }
+
+    #[tokio::test]
+    async fn generate_seren_agent_template_avatar_waits_past_ordinary_api_deadline() {
+        use wiremock::matchers::{body_json, header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let proxy = MockServer::start().await;
+        let id = Uuid::from_u128(42);
+        let request = serde_json::json!({"figure": "female", "included_only": true});
+        let response = serde_json::json!({"data": {"skill_slugs": [], "capabilities": [], "example_tasks": [], "works_in": [], "pronouns": "she/her", "avatar_url": "https://example.com/saved.jpg", "charged_to": "seren", "included_left": 2}});
+        Mock::given(method("POST"))
+            .and(path(format!(
+                "/organizations/{id}/templates/example/pictures"
+            )))
+            .and(header("authorization", "Bearer owner-key"))
+            .and(body_json(request.clone()))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(response.clone())
+                    .set_delay(std::time::Duration::from_secs(31)),
+            )
+            .expect(1)
+            .mount(&proxy)
+            .await;
+        let server = SerenMcpServer::new("owner-key", &proxy.uri()).unwrap();
+        let params = serde_json::from_value(serde_json::json!({
+            "organization_id": id, "slug": "example", "request": request
+        }))
+        .unwrap();
+        let result = server
+            .generate_seren_agent_template_avatar(Parameters(params), Extensions::default())
+            .await
+            .unwrap();
+        assert_eq!(template_catalog_result_json(result), response);
+        assert!(PICTURE_GENERATION_TIMEOUT > std::time::Duration::from_secs(570));
+        proxy.verify().await;
+    }
+
+    #[tokio::test]
+    async fn generate_seren_agent_template_avatar_does_not_retry_failed_paid_request() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let proxy = MockServer::start().await;
+        let id = Uuid::from_u128(42);
+        Mock::given(method("POST"))
+            .and(path(format!(
+                "/organizations/{id}/templates/example/pictures"
+            )))
+            .respond_with(
+                ResponseTemplate::new(504)
+                    .set_body_json(serde_json::json!({"error": "picture_generation_failed"})),
+            )
+            .expect(1)
+            .mount(&proxy)
+            .await;
+        let server = SerenMcpServer::new("owner-key", &proxy.uri()).unwrap();
+        let params = serde_json::from_value(serde_json::json!({
+            "organization_id": id, "slug": "example", "request": {"figure": "female"}
+        }))
+        .unwrap();
+        let error = server
+            .generate_seren_agent_template_avatar(Parameters(params), Extensions::default())
+            .await
+            .unwrap_err();
+        assert_eq!(error.data.as_ref().unwrap()["status"], 504);
+        proxy.verify().await;
+    }
+
+    #[tokio::test]
+    async fn generate_seren_agent_template_avatar_does_not_retry_lost_response() {
+        use tokio::io::AsyncReadExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let peer = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut bytes = [0; 4096];
+            assert!(stream.read(&mut bytes).await.unwrap() > 0);
+            // Lose the response after accepting the paid request. The caller
+            // cannot know whether Core charged or saved a picture.
+            drop(stream);
+            assert!(
+                tokio::time::timeout(std::time::Duration::from_millis(200), listener.accept())
+                    .await
+                    .is_err(),
+                "a lost response must not repeat the paid request"
+            );
+        });
+        let server = SerenMcpServer::new("owner-key", &format!("http://{address}")).unwrap();
+        let params = serde_json::from_value(serde_json::json!({
+            "organization_id": Uuid::from_u128(42), "slug": "example",
+            "request": {"figure": "female"}
+        }))
+        .unwrap();
+        let error = server
+            .generate_seren_agent_template_avatar(Parameters(params), Extensions::default())
+            .await
+            .unwrap_err();
+        assert_eq!(error.data.as_ref().unwrap()["kind"], "transport_error");
+        peer.await.unwrap();
     }
 
     #[tokio::test]
