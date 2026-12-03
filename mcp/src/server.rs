@@ -2084,6 +2084,9 @@ pub struct UpdatePublisherPricingParams {
     /// Organization that owns the publisher. Needed when you belong to more than one.
     #[serde(default)]
     pub organization_id: Option<Uuid>,
+    /// Pricing model used to interpret prices. Omit to keep the current model.
+    #[serde(default)]
+    pub pricing_model: Option<seren::PricingModel>,
     /// Price per API call (decimal string, e.g., "0.01" for $0.01 per call)
     #[serde(default)]
     pub price_per_call: Option<String>,
@@ -16366,11 +16369,11 @@ API endpoint: {endpoint}",
             max_queries_per_minute: params.max_queries_per_minute,
             minimum_balance: params.minimum_balance,
             payment_expiry_minutes: params.payment_expiry_minutes,
+            pricing_model: params.pricing_model,
             // Set defaults for fields not exposed in MCP params
             hourly_rate: None,
             min_display_price: None,
             pricing_display_text: None,
-            pricing_model: None,
             token_cache_ttl_seconds: None,
             token_exchange_method: None,
             token_exchange_mode: None,
@@ -37464,8 +37467,7 @@ pub(crate) mod tests {
         assert!(proxy.received_requests().await.unwrap().is_empty());
     }
 
-    #[tokio::test]
-    async fn update_publisher_pricing_sends_markup_balance_expiry_grace_and_rate_fields() {
+    async fn check_update_publisher_pricing_fields(pricing_model: Option<&str>) {
         use wiremock::matchers::{method, path};
         use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -37561,20 +37563,21 @@ pub(crate) mod tests {
             .mount(&proxy)
             .await;
         let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+        let mut arguments = serde_json::json!({
+            "slug": "coingecko-like",
+            "markup_multiplier": "1.2",
+            "minimum_balance": "0.5",
+            "low_balance_threshold": "1.0",
+            "payment_expiry_minutes": 45,
+            "grace_period_minutes": 15,
+            "max_queries_per_minute": 120
+        });
+        if let Some(model) = pricing_model {
+            arguments["pricing_model"] = serde_json::json!(model);
+        }
         server
             .update_publisher_pricing(
-                Parameters(
-                    serde_json::from_value(serde_json::json!({
-                        "slug": "coingecko-like",
-                        "markup_multiplier": "1.2",
-                        "minimum_balance": "0.5",
-                        "low_balance_threshold": "1.0",
-                        "payment_expiry_minutes": 45,
-                        "grace_period_minutes": 15,
-                        "max_queries_per_minute": 120
-                    }))
-                    .expect("pricing params"),
-                ),
+                Parameters(serde_json::from_value(arguments).expect("pricing params")),
                 extensions_with_headers(&[]),
             )
             .await
@@ -37585,6 +37588,7 @@ pub(crate) mod tests {
             .find(|request| request.method.as_str() == "PUT")
             .expect("a pricing update request");
         let body: serde_json::Value = put.body_json().expect("JSON pricing body");
+        assert_eq!(body["pricing_model"].as_str(), pricing_model);
         assert_eq!(body["asset_id"], asset_id.to_string());
         assert_eq!(body["markup_multiplier"], "1.2");
         assert_eq!(body["minimum_balance"], "0.5");
@@ -37592,6 +37596,50 @@ pub(crate) mod tests {
         assert_eq!(body["payment_expiry_minutes"], 45);
         assert_eq!(body["grace_period_minutes"], 15);
         assert_eq!(body["max_queries_per_minute"], 120);
+    }
+
+    #[tokio::test]
+    async fn update_publisher_pricing_sends_checked_model() {
+        check_update_publisher_pricing_fields(Some("per_request")).await;
+    }
+
+    #[tokio::test]
+    async fn update_publisher_pricing_omission_preserves_existing_fields() {
+        check_update_publisher_pricing_fields(None).await;
+    }
+
+    #[test]
+    fn update_publisher_pricing_schema_exposes_optional_checked_model() {
+        let schema = serde_json::to_value(schemars::schema_for!(UpdatePublisherPricingParams))
+            .expect("pricing input schema");
+        assert!(schema["properties"]["pricing_model"].is_object());
+        assert!(
+            !schema["required"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|name| name == "pricing_model")
+        );
+        assert_eq!(
+            schema["$defs"]["PricingModel"]["enum"],
+            serde_json::json!([
+                "per_row",
+                "per_request",
+                "per_byte",
+                "tiered",
+                "passthrough"
+            ])
+        );
+    }
+
+    #[test]
+    fn update_publisher_pricing_rejects_unknown_model() {
+        assert!(
+            serde_json::from_value::<UpdatePublisherPricingParams>(serde_json::json!({
+                "slug": "coingecko-like", "pricing_model": "unknown_model"
+            }))
+            .is_err()
+        );
     }
 
     #[tokio::test]
