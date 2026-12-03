@@ -197,7 +197,10 @@ fn normalize_nullable_parameters(value: &mut serde_json::Value) {
 
 /// Keep the complete public contract bundled with the SDK while omitting
 /// operations that Progenitor cannot represent in its generated Rust client.
-fn remove_unsupported_operations(value: &mut serde_json::Value) -> anyhow::Result<()> {
+fn remove_unsupported_operations(
+    value: &mut serde_json::Value,
+    target_wasm32: bool,
+) -> anyhow::Result<()> {
     const MULTIPART_PATHS: &[&str] = &[
         "/users/me/avatar",
         "/organizations/{organization_id}/templates/{slug}/avatar",
@@ -269,6 +272,11 @@ fn remove_unsupported_operations(value: &mut serde_json::Value) -> anyhow::Resul
         };
         for method in METHODS {
             let omitted = path_item.get(method).is_some_and(|operation| {
+                // progenitor-client defines `ResponseValue::upgrade` only off wasm32, and
+                // browser reqwest has no `Upgraded`, so 101 operations are native-only.
+                if target_wasm32 && operation.pointer("/responses/101").is_some() {
+                    return true;
+                }
                 let id = operation["operationId"].as_str();
                 id.is_some_and(|id| MULTIPLE_MEDIA_TYPE_OPERATIONS.contains(&id))
                     && request_media_type_count(operation) > 1
@@ -2300,7 +2308,9 @@ fn main() -> anyhow::Result<()> {
         );
     }
     normalize_binary_content_schemas(&mut raw_json);
-    remove_unsupported_operations(&mut raw_json)?;
+    // Cargo describes the compilation target here, not the host running this script.
+    let target_wasm32 = env::var("CARGO_CFG_TARGET_ARCH")? == "wasm32";
+    remove_unsupported_operations(&mut raw_json, target_wasm32)?;
     // Classify response-only schemas after unsupported operations are removed.
     open_response_only_schemas(&mut raw_json);
 
