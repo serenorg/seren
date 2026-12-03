@@ -302,6 +302,10 @@ Use `create_seren_agent_template_deployment` to create a managed agent deploymen
 | Publish, discard a draft or remove the first live video | `publish_seren_agent_template_intro_video`, `discard_seren_agent_template_intro_video_draft`, `delete_seren_agent_template_intro_video` |
 | Reorder live intro videos or remove a selected live video by ID | `reorder_seren_agent_template_intro_videos`, `delete_seren_agent_template_intro_video_by_id` |
 | Ask Seren to review a rejected template again | `request_seren_agent_template_review` |
+| Pay Seren to build an Employee (confirm price first; bought SerenBucks only) | `create_seren_agent_build_order` |
+| Follow a build's stage, time left and requests | `get_seren_agent_build_order` |
+| Request a build refund and move ownership to Seren (confirm first) | `request_seren_agent_build_refund` |
+| Offer an Employee to another organization (confirm first; recipient must accept within seven days) | `transfer_seren_agent_template` |
 | Publish a template release | `publish_seren_agent_template_release` |
 | Preview publishing an Employee release from a managed deployment | `preview_seren_agent_deployment_publication` |
 | Publish an Employee release from a managed deployment | `publish_seren_agent_deployment` |
