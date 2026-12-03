@@ -3032,6 +3032,15 @@ pub struct CreateSerenAgentTemplateDraftParams {
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct CheckSerenAgentTemplateBundleParams {
+    pub organization_id: Uuid,
+    /// Employee address. The API checks the uploaded bundle within this organization.
+    pub slug: String,
+    pub request: seren::CheckManagedAgentBundleRequest,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct OwnedSerenAgentTemplateParams {
     pub organization_id: Uuid,
     pub slug: String,
@@ -18455,6 +18464,25 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
+        description = "Check an uploaded bundle against the release rules without publishing it. Lists every missing or invalid piece and every publisher the bundle names that Seren does not have; create missing publishers with create_publisher.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn check_seren_agent_template_bundle(
+        &self,
+        Parameters(params): Parameters<CheckSerenAgentTemplateBundleParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .check_managed_agent_bundle(&params.organization_id, &params.request)
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
         description = "List the publishing organization's Employee templates, with each one's listing preference, review state and any rejection reason. Requires a direct organization Owner.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -31947,12 +31975,68 @@ pub(crate) mod tests {
         proxy.verify().await;
     }
 
+    #[tokio::test]
+    async fn check_seren_agent_template_bundle_sends_snapshot_request() {
+        use wiremock::matchers::{body_json, header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let proxy = MockServer::start().await;
+        let id = Uuid::from_u128(42);
+        let request = serde_json::json!({"source_bundle_id": Uuid::from_u128(43), "deploy_defaults": {
+            "mode": "job", "model_policy": "balanced", "max_runtime_seconds": 300,
+            "browser": {"display": "headless", "max_session_seconds": 60},
+            "network_egress": [], "script_publisher_grants": []
+        }});
+        let params = || -> CheckSerenAgentTemplateBundleParams {
+            serde_json::from_value(
+                serde_json::json!({"organization_id": id, "slug": "example", "request": request}),
+            )
+            .unwrap()
+        };
+        let expected_request = request.clone();
+        let response = serde_json::json!({"data": {"ready": false, "findings": [{"code": "skill_missing", "message": "Missing root SKILL.md"}], "missing_publishers": [{"slug": "example-publisher", "named_in": ["publishers"]}], "refused_grants": []}});
+        Mock::given(method("POST"))
+            .and(path(format!("/organizations/{id}/bundle-checks")))
+            .and(header("authorization", "Bearer owner-key"))
+            .and(body_json(expected_request))
+            .respond_with(ResponseTemplate::new(200).set_body_json(response.clone()))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+        let server = SerenMcpServer::new("owner-key", &proxy.uri()).unwrap();
+        assert!(
+            server
+                .check_seren_agent_template_bundle(
+                    Parameters(params()),
+                    extensions_with_auth_context(crate::SerenRequestAuthContext {
+                        user_id: id,
+                        email: None,
+                        credential: crate::SerenRequestCredential::AgentApiKey {
+                            api_key_id: None,
+                            agent_identity_id: Some(id)
+                        },
+                    })
+                )
+                .await
+                .is_err()
+        );
+        let result = server
+            .check_seren_agent_template_bundle(
+                Parameters(params()),
+                extensions_with_headers(&[("x-read-only", "true")]),
+            )
+            .await
+            .unwrap();
+        assert_eq!(template_catalog_result_json(result), response);
+        proxy.verify().await;
+    }
+
     #[test]
     fn managed_agent_owner_tools_publish_correct_mutation_annotations() {
         let server = SerenMcpServer::new("test-key", "http://localhost").unwrap();
         let tools = server.tool_router.list_all();
         for (name, read_only) in [
             ("create_seren_agent_template_draft", false),
+            ("check_seren_agent_template_bundle", true),
             ("list_organization_seren_agent_templates", true),
             ("get_seren_agent_template_profile", true),
             ("get_seren_agent_template_run_fee", true),
