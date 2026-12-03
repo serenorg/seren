@@ -3049,6 +3049,15 @@ pub struct GenerateSerenAgentTemplateAvatarParams {
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct GetSerenAgentTemplateFileParams {
+    pub organization_id: Uuid,
+    pub slug: String,
+    /// Exact relative path from list_seren_agent_template_files.
+    pub path: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct OwnedSerenAgentTemplateParams {
     pub organization_id: Uuid,
     pub slug: String,
@@ -18515,6 +18524,65 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
+        description = "List an Owner's Employee files, returning the complete bundle and release settings. Refused when the Employee's files are withheld from her Owner.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_seren_agent_template_files(
+        &self,
+        Parameters(params): Parameters<OwnedSerenAgentTemplateParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .get_managed_agent_template_files(&params.organization_id, &params.slug)
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "Read one file's text from an Owner's Employee by its exact relative path. Refused when the Employee's files are withheld from her Owner.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_seren_agent_template_file(
+        &self,
+        Parameters(params): Parameters<GetSerenAgentTemplateFileParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .get_managed_agent_template_files(&params.organization_id, &params.slug)
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        let bundle = response.data.bundle;
+        let content = if let Some(file) = bundle
+            .instructions
+            .iter()
+            .find(|file| file.path.as_deref() == Some(params.path.as_str()))
+        {
+            file.content.clone()
+        } else if let Some(file) = bundle.assets.iter().find(|file| file.path == params.path) {
+            let bytes = BASE64
+                .decode(&file.content_base64)
+                .map_err(|_| McpError::invalid_params("File content is not valid base64", None))?;
+            String::from_utf8(bytes)
+                .map_err(|_| McpError::invalid_params("File content is not UTF-8 text; use list_seren_agent_template_files for its base64 bytes", None))?
+        } else {
+            return Err(McpError::invalid_params(
+                "File path is not in the Employee's bundle",
+                None,
+            ));
+        };
+        Ok(CallToolResult::success(vec![json_content(
+            &serde_json::json!({"data": {"path": params.path, "content": content}}),
+        )?]))
+    }
+
+    #[tool(
         description = "List the publishing organization's Employee templates, with each one's listing preference, review state and any rejection reason. Requires a direct organization Owner.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -32114,12 +32182,182 @@ pub(crate) mod tests {
         proxy.verify().await;
     }
 
+    #[tokio::test]
+    async fn list_seren_agent_template_files_sends_snapshot_request() {
+        use wiremock::matchers::{body_bytes, header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let proxy = MockServer::start().await;
+        let id = Uuid::from_u128(42);
+        let server = SerenMcpServer::new("owner-key", &proxy.uri()).unwrap();
+        let response = serde_json::json!({"data": {"revision": 1, "source_bundle_sha256": "a".repeat(64), "bundle": {
+            "instructions": [{"kind": "skill", "path": "SKILL.md", "content": "# Example"}],
+            "assets": [{"path": "scripts/example.py", "content_base64": "cHJpbnQoJ2hlbGxvJykK"}]
+        }, "deploy_defaults": {
+            "mode": "job", "model_policy": "balanced", "max_runtime_seconds": 300,
+            "browser": {"display": "headless", "max_session_seconds": 60},
+            "network_egress": [], "script_publisher_grants": []
+        }}});
+        let params = || OwnedSerenAgentTemplateParams {
+            organization_id: id,
+            slug: "example".into(),
+        };
+        Mock::given(method("GET"))
+            .and(path(format!("/organizations/{id}/templates/example/files")))
+            .and(header("authorization", "Bearer owner-key"))
+            .and(body_bytes(Vec::<u8>::new()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(response.clone()))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+        assert!(
+            server
+                .list_seren_agent_template_files(
+                    Parameters(params()),
+                    extensions_with_auth_context(crate::SerenRequestAuthContext {
+                        user_id: id,
+                        email: None,
+                        credential: crate::SerenRequestCredential::AgentApiKey {
+                            api_key_id: None,
+                            agent_identity_id: Some(id)
+                        },
+                    })
+                )
+                .await
+                .is_err()
+        );
+        let result = server
+            .list_seren_agent_template_files(
+                Parameters(params()),
+                extensions_with_headers(&[("x-read-only", "true")]),
+            )
+            .await
+            .unwrap();
+        assert_eq!(template_catalog_result_json(result), response);
+
+        proxy.verify().await;
+        proxy.reset().await;
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/organizations/{id}/templates/withheld/files"
+            )))
+            .and(header("authorization", "Bearer owner-key"))
+            .and(body_bytes(Vec::<u8>::new()))
+            .respond_with(ResponseTemplate::new(403))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+        let params = OwnedSerenAgentTemplateParams {
+            organization_id: id,
+            slug: "withheld".into(),
+        };
+        assert!(
+            server
+                .list_seren_agent_template_files(Parameters(params), Extensions::default())
+                .await
+                .is_err()
+        );
+
+        proxy.verify().await;
+    }
+
+    #[tokio::test]
+    async fn get_seren_agent_template_file_sends_snapshot_request() {
+        use wiremock::matchers::{body_bytes, header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let proxy = MockServer::start().await;
+        let id = Uuid::from_u128(42);
+        let server = SerenMcpServer::new("owner-key", &proxy.uri()).unwrap();
+        let response = serde_json::json!({"data": {"revision": 1, "source_bundle_sha256": "a".repeat(64), "bundle": {
+            "instructions": [{"kind": "skill", "path": "SKILL.md", "content": "# Example"}],
+            "assets": [{"path": "scripts/example.py", "content_base64": "cHJpbnQoJ2hlbGxvJykK"}]
+        }, "deploy_defaults": {
+            "mode": "job", "model_policy": "balanced", "max_runtime_seconds": 300,
+            "browser": {"display": "headless", "max_session_seconds": 60},
+            "network_egress": [], "script_publisher_grants": []
+        }}});
+        for (file_path, content) in [
+            ("SKILL.md", "# Example"),
+            ("scripts/example.py", "print('hello')\n"),
+        ] {
+            let params = || GetSerenAgentTemplateFileParams {
+                organization_id: id,
+                slug: "example".into(),
+                path: file_path.into(),
+            };
+            Mock::given(method("GET"))
+                .and(path(format!("/organizations/{id}/templates/example/files")))
+                .and(header("authorization", "Bearer owner-key"))
+                .and(body_bytes(Vec::<u8>::new()))
+                .respond_with(ResponseTemplate::new(200).set_body_json(response.clone()))
+                .expect(1)
+                .mount(&proxy)
+                .await;
+            assert!(
+                server
+                    .get_seren_agent_template_file(
+                        Parameters(params()),
+                        extensions_with_auth_context(crate::SerenRequestAuthContext {
+                            user_id: id,
+                            email: None,
+                            credential: crate::SerenRequestCredential::AgentApiKey {
+                                api_key_id: None,
+                                agent_identity_id: Some(id)
+                            },
+                        })
+                    )
+                    .await
+                    .is_err()
+            );
+            let result = server
+                .get_seren_agent_template_file(
+                    Parameters(params()),
+                    extensions_with_headers(&[("x-read-only", "true")]),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                template_catalog_result_json(result),
+                serde_json::json!({"data": {"path": file_path, "content": content}})
+            );
+            proxy.verify().await;
+            proxy.reset().await;
+        }
+
+        proxy.verify().await;
+        proxy.reset().await;
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/organizations/{id}/templates/withheld/files"
+            )))
+            .and(header("authorization", "Bearer owner-key"))
+            .and(body_bytes(Vec::<u8>::new()))
+            .respond_with(ResponseTemplate::new(403))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+        let params = GetSerenAgentTemplateFileParams {
+            organization_id: id,
+            slug: "withheld".into(),
+            path: "SKILL.md".into(),
+        };
+        assert!(
+            server
+                .get_seren_agent_template_file(Parameters(params), Extensions::default())
+                .await
+                .is_err()
+        );
+
+        proxy.verify().await;
+    }
+
     #[test]
     fn managed_agent_owner_tools_publish_correct_mutation_annotations() {
         let server = SerenMcpServer::new("test-key", "http://localhost").unwrap();
         let tools = server.tool_router.list_all();
         for (name, read_only) in [
             ("create_seren_agent_template_draft", false),
+            ("list_seren_agent_template_files", true),
+            ("get_seren_agent_template_file", true),
             ("generate_seren_agent_template_avatar", false),
             ("check_seren_agent_template_bundle", true),
             ("list_organization_seren_agent_templates", true),

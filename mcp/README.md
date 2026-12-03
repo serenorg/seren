@@ -294,6 +294,8 @@ Use `create_seren_agent_template_deployment` to create a managed agent deploymen
 | Browser sign-in | `get_active_seren_agent_browser_handoff`, `create_seren_agent_browser_handoff_ticket` |
 | Check an uploaded bundle without publishing | `check_seren_agent_template_bundle` |
 | Generate a full-length picture or a new look (state the API price and get approval first) | `generate_seren_agent_template_avatar` |
+| List an Owner's Employee files and release settings (withheld files are refused) | `list_seren_agent_template_files` |
+| Read one file's text by its exact bundle path (withheld files are refused) | `get_seren_agent_template_file` |
 | Create an unpublished draft Employee | `create_seren_agent_template_draft` |
 | Inspect owned templates and profiles | `list_organization_seren_agent_templates`, `get_seren_agent_template_profile` |
 | Read an owned managed agent's run timelines | `list_seren_agent_template_runs`, `get_seren_agent_template_run` |
