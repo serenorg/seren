@@ -237,6 +237,15 @@ fn remove_unsupported_operations(value: &mut serde_json::Value) -> anyhow::Resul
         .and_then(serde_json::Value::as_object_mut)
         .context("OpenAPI document is missing paths")?;
 
+    // Generate the JSON completion method; the SDK sends file answers manually.
+    if let Some(content) = paths
+        .get_mut("/organizations/{organization_id}/templates/{slug}/build-order/finished")
+        .and_then(|item| item.pointer_mut("/post/requestBody/content"))
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        content.remove("multipart/form-data");
+    }
+
     for path in MULTIPART_PATHS {
         if let Some(path_item) = paths
             .get_mut(*path)

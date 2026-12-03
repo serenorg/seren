@@ -89,7 +89,7 @@ pub async fn run(action: AnalyticsAction, ctx: &CommandContext) -> Result<()> {
                     &report,
                     None,
                     None,
-                    seren::SellerExportReport("visits".into()),
+                    seren::ExportSellerAnalyticsReport::Visits,
                     source,
                 )
                 .await;
@@ -120,9 +120,9 @@ async fn run_release_report(
     let by_release = args.by_release.then_some(true);
     if report.csv {
         let kind = if statement {
-            seren::SellerExportReport("statement".into())
+            seren::ExportSellerAnalyticsReport::Statement
         } else {
-            seren::SellerExportReport("customers".into())
+            seren::ExportSellerAnalyticsReport::Customers
         };
         return export(&client, &id, &report, by_release, args.release, kind, None).await;
     }
@@ -161,7 +161,7 @@ async fn export(
     report: &ReportArgs,
     by_release: Option<bool>,
     release: Option<i64>,
-    kind: seren::SellerExportReport,
+    kind: seren::ExportSellerAnalyticsReport,
     source: Option<seren::VisitSource>,
 ) -> Result<()> {
     let response = client
@@ -171,7 +171,7 @@ async fn export(
             report.end.as_deref(),
             report.product.as_deref(),
             release,
-            &kind,
+            kind,
             source,
             report.start.as_deref(),
             report.timezone.as_deref(),

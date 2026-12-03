@@ -2162,7 +2162,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Conversation tasks",
+            "description": "Conversation tasks, including pending or delivered steering into an active run",
             "content": {
               "application/json": {
                 "schema": {
@@ -3196,6 +3196,11 @@
               }
             },
             "text/plain": {
+              "schema": {
+                "$ref": "#/components/schemas/RunFileContent"
+              }
+            },
+            "video/mp4": {
               "schema": {
                 "$ref": "#/components/schemas/RunFileContent"
               }
@@ -5553,6 +5558,85 @@
           },
           "429": {
             "description": "Stream rate limit exceeded"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/deployments/{id}/sessions/{session_id}/voice": {
+      "post": {
+        "tags": [
+          "seren-cloud"
+        ],
+        "operationId": "seren_cloud_start_interactive_session_voice",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "path",
+            "description": "Interactive session ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloudInteractiveSessionVoiceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Live voice session started for the managed agent conversation. The response must not be cached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_CloudInteractiveSessionVoiceResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid voice session request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "402": {
+            "description": "Insufficient SerenBucks for the managed agent run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedAgentRunFeeUnfunded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Deployment or interactive session not found"
+          },
+          "409": {
+            "description": "Live voice is not offered for this managed agent release, is disabled, or the session cannot start a run"
           }
         },
         "security": [
@@ -13232,7 +13316,7 @@
       },
       "BrowserDisplay": {
         "type": "string",
-        "description": "Display mode for the managed Chromium browser.",
+        "description": "Managed browsers execute headed. New requests must select headed.",
         "enum": [
           "headless",
           "headed"
@@ -13833,6 +13917,7 @@
       },
       "CloudConversationQueueState": {
         "type": "object",
+        "description": "Queue details supported by released clients; billing holds are described separately.",
         "required": [
           "state",
           "since",
@@ -14053,6 +14138,13 @@
             "format": "date-time",
             "description": "When the message's last attempt was found unable to be retried."
           },
+          "run_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "serving_fallback": {
             "type": "boolean",
             "description": "Whether work is running on an earlier revision while an update installs."
@@ -14067,6 +14159,16 @@
           },
           "state": {
             "$ref": "#/components/schemas/CloudConversationTaskState"
+          },
+          "steering": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CloudConversationTaskSteering"
+              }
+            ]
           },
           "task_id": {
             "type": "string",
@@ -14146,6 +14248,29 @@
           "running",
           "finished",
           "removed"
+        ]
+      },
+      "CloudConversationTaskSteering": {
+        "type": "object",
+        "required": [
+          "state",
+          "run_id"
+        ],
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CloudConversationTaskSteeringState"
+          }
+        }
+      },
+      "CloudConversationTaskSteeringState": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "delivered"
         ]
       },
       "CloudConversationTaskUpdateRequest": {
@@ -17162,6 +17287,57 @@
           "user_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "ws_url": {
+            "type": "string"
+          }
+        }
+      },
+      "CloudInteractiveSessionVoiceRequest": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "CloudInteractiveSessionVoiceResponse": {
+        "type": "object",
+        "required": [
+          "voice_id",
+          "session_id",
+          "conversation_id",
+          "ws_url",
+          "ws_ticket",
+          "ws_protocol",
+          "expires_at",
+          "session_expires_at",
+          "run"
+        ],
+        "properties": {
+          "conversation_id": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "run": {
+            "$ref": "#/components/schemas/CloudDeploymentRunInvocationResponse"
+          },
+          "session_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "voice_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ws_protocol": {
+            "type": "string"
+          },
+          "ws_ticket": {
+            "type": "string"
           },
           "ws_url": {
             "type": "string"
@@ -20626,6 +20802,13 @@
                 "format": "date-time",
                 "description": "When the message's last attempt was found unable to be retried."
               },
+              "run_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
               "serving_fallback": {
                 "type": "boolean",
                 "description": "Whether work is running on an earlier revision while an update installs."
@@ -20640,6 +20823,16 @@
               },
               "state": {
                 "$ref": "#/components/schemas/CloudConversationTaskState"
+              },
+              "steering": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CloudConversationTaskSteering"
+                  }
+                ]
               },
               "task_id": {
                 "type": "string",
@@ -23140,6 +23333,73 @@
               "stream_url": {
                 "type": "string",
                 "description": "The session's event stream, operation `seren_cloud_stream_interactive_session`."
+              },
+              "ws_ticket": {
+                "type": "string"
+              },
+              "ws_url": {
+                "type": "string"
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "DataResponse_CloudInteractiveSessionVoiceResponse": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "voice_id",
+              "session_id",
+              "conversation_id",
+              "ws_url",
+              "ws_ticket",
+              "ws_protocol",
+              "expires_at",
+              "session_expires_at",
+              "run"
+            ],
+            "properties": {
+              "conversation_id": {
+                "type": "string"
+              },
+              "expires_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "run": {
+                "$ref": "#/components/schemas/CloudDeploymentRunInvocationResponse"
+              },
+              "session_expires_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "session_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "voice_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "ws_protocol": {
+                "type": "string"
               },
               "ws_ticket": {
                 "type": "string"
@@ -28639,8 +28899,21 @@
           "revision"
         ],
         "properties": {
+          "avatar_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Her picture address; null when she has none, Seren took her down or Seren hid her profile."
+          },
           "display_name": {
             "type": "string"
+          },
+          "job_title": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "revision": {
             "type": "integer",
@@ -28690,6 +28963,22 @@
               "$ref": "#/components/schemas/ManagedAgentAddon"
             },
             "description": "The hire's add-ons, oldest first. Only the person who hired it sees this. Absent when\nadd-ons are not available for the hire; empty when they are and none has a version."
+          },
+          "chat_rank": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "One-based order across the hirer's own hires: pinned hires first, oldest pin first;\nunpinned hires by chats_30d descending, latest conversation\nactivity descending (null last), creation descending, then ID ascending. Only the hirer sees it."
+          },
+          "chats_30d": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Hirer's messages in the past 30 days from web chat, WebSocket chat, shared person\nchannels (including Slack and Teams), dedicated Slack apps, and email replies.\nExcludes SDK/API, webhook, scheduled, automatic and system messages. Only the hirer sees it."
           },
           "connection": {
             "oneOf": [
@@ -28782,6 +29071,14 @@
               }
             ]
           },
+          "pinned_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the hirer pinned this hire, or null when unpinned. Only the hirer sees it."
+          },
           "platform_managed": {
             "type": "boolean",
             "description": "Always true; distinguishes this view from an ordinary deployment summary."
@@ -28845,8 +29142,8 @@
         "type": "string",
         "enum": [
           "mail_connection_revoked",
-          "execution_recovery",
-          "script_failure_limit"
+          "script_failure_limit",
+          "execution_recovery"
         ]
       },
       "ManagedAgentPrivateOutputPolicy": {
@@ -28901,6 +29198,13 @@
           "charge": {
             "$ref": "#/components/schemas/RunFeeCharge",
             "description": "`fee` includes the service fee; `cost_only` bills running cost; `free` bills nothing."
+          },
+          "charge_explanation": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why this run is free, when a specific explanation is available."
           },
           "run_kind": {
             "type": "string"

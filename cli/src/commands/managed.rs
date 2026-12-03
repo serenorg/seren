@@ -2426,7 +2426,7 @@ pub async fn execute(action: ManagedAction, ctx: &CommandContext) -> Result<()> 
             )),
         },
         ManagedAction::ManagedTemplates { organization_id } => {
-            respond!(client.list_organization_managed_agent_templates(&organization_id));
+            respond!(client.list_organization_managed_agent_templates(&organization_id, None));
         }
         ManagedAction::ManagedTemplateProfile { action } => match action {
             TemplateProfileAction::Get {
@@ -2504,6 +2504,8 @@ pub async fn execute(action: ManagedAction, ctx: &CommandContext) -> Result<()> 
                 ctx.require_user_session("Approving a release source")
                     .await?;
                 let request = seren::CreateManagedAgentReleaseSourceRequest::SignedRun {
+                    files_withheld_templates: vec![],
+                    first_release_approved_templates: vec![],
                     label,
                     ci_product: product.into(),
                     issuer,
@@ -2521,6 +2523,8 @@ pub async fn execute(action: ManagedAction, ctx: &CommandContext) -> Result<()> 
             } => {
                 ctx.require_user_session("Creating a release key").await?;
                 let request = seren::CreateManagedAgentReleaseSourceRequest::ReleaseKey {
+                    files_withheld_templates: vec![],
+                    first_release_approved_templates: vec![],
                     label,
                     expires_in_days: days,
                     templates,
@@ -3013,7 +3017,7 @@ mod tests {
             Some("seren_test_key".into()),
             OutputFormat::Json,
         );
-        let template = json!({"slug": "example", "display_name": "Example", "active": true, "listed": false, "current_revision": 3, "review_state": "pending"});
+        let template = json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "listed": false, "current_revision": 3, "review_state": "pending"});
         let profile = json!({"capabilities": [], "skill_slugs": [], "example_tasks": [], "works_in": [], "pronouns": "they/them"});
         let prefix = format!("/organizations/{organization_id}/templates");
         for (verb, route, request, response) in [
@@ -3465,6 +3469,8 @@ mod tests {
             "kind": "signed_run",
             "label": "Main CI",
             "approved_by_user_id": approver_id,
+            "files_withheld_templates": [],
+            "first_release_approved_templates": [],
             "ci_product": "github_actions",
             "issuer": "https://token.actions.githubusercontent.com",
             "repository": "example/employees",
@@ -3480,6 +3486,8 @@ mod tests {
             "kind": "release_key",
             "label": "Fallback key",
             "approved_by_user_id": approver_id,
+            "files_withheld_templates": [],
+            "first_release_approved_templates": [],
             "key_prefix": "serenrk_0123",
             "expires_at": expires_at,
             "templates": ["analyst"],

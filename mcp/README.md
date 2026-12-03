@@ -31,6 +31,8 @@ These read-only tools require the selling organization's Owner or Admin.
 
 ## Publisher management
 
+Omit `wallet_address` and `wallet_network_id` from `create_publisher` to be paid in SerenBucks only. Provide both fields together to receive on-chain payments; on-chain payment stays off until you add a wallet with `update_publisher`.
+
 Alongside `create_publisher`, `update_publisher`, `update_publisher_pricing`, and `upload_publisher_logo`, organizations can list, delete, and inspect earnings for their own publishers:
 
 | Tool | Purpose |

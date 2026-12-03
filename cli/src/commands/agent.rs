@@ -748,8 +748,8 @@ pub async fn create_publisher(
     name: &str,
     slug: &str,
     email: Option<&str>,
-    wallet_address: &str,
-    wallet_network_id: &str,
+    wallet_address: Option<&str>,
+    wallet_network_id: Option<&str>,
     publisher_category: &str,
     database_type: Option<&str>,
     integration_type: Option<&str>,
@@ -906,12 +906,17 @@ pub async fn create_publisher(
     )
     .map_err(|e| anyhow::anyhow!(e))?;
 
+    anyhow::ensure!(
+        wallet_address.is_some() == wallet_network_id.is_some(),
+        "wallet_address and wallet_network_id must be provided together"
+    );
+
     let body = seren::CreatePublisherRequest {
         name: name.to_string(),
         slug: slug.to_string(),
         email: email.map(|s| s.to_string()),
-        wallet_address: seren::WalletAddress(wallet_address.to_string()),
-        wallet_network_id: wallet_network_id.to_string(),
+        wallet_address: wallet_address.map(|s| seren::WalletAddress(s.to_string())),
+        wallet_network_id: wallet_network_id.map(str::to_string),
         publisher_category: publisher_category_enum,
         database_type: database_type_enum,
         integration_type: integration_type_enum,
@@ -12485,8 +12490,8 @@ mod tests {
             "Caller Aware",
             "caller-aware",
             None,
-            "0x1111111111111111111111111111111111111111",
-            "eip155:8453",
+            Some("0x1111111111111111111111111111111111111111"),
+            Some("eip155:8453"),
             "integration",
             None,
             Some("api"),

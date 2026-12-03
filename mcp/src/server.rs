@@ -1733,9 +1733,11 @@ pub struct CreatePublisherParams {
     #[serde(default)]
     pub email: Option<String>,
     /// Wallet address for receiving payments (0x...)
-    pub wallet_address: String,
+    #[serde(default)]
+    pub wallet_address: Option<String>,
     /// Network ID for wallet (CAIP-2 format, e.g., "eip155:8453" for Base)
-    pub wallet_network_id: String,
+    #[serde(default)]
+    pub wallet_network_id: Option<String>,
     /// Publisher category: database, integration, or compute
     pub publisher_category: String,
     /// Database type: serendb, neon, supabase, or mongodb (for database category)
@@ -3337,6 +3339,28 @@ pub struct UpdateSerenAgentTemplateModelParams {
     pub request: seren::SetManagedAgentTemplateModel,
 }
 
+/// MCP accepts connected sign-ins; raw model keys are entered outside tool calls.
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetTemplateSignInCredentials {
+    pub credentials: Vec<TemplateSignInCredential>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TemplateSignInCredential {
+    pub method: TemplateSignInMethod,
+    pub oauth_connection_id: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TemplateSignInMethod {
+    ChatgptSubscription,
+}
+
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetSerenAgentTemplateModelCredentialsParams {
@@ -3344,7 +3368,7 @@ pub struct SetSerenAgentTemplateModelCredentialsParams {
     pub organization_id: Uuid,
     /// The Employee template's slug.
     pub slug: String,
-    pub request: seren::SetOwnerTemplateModelCredentials,
+    pub request: SetTemplateSignInCredentials,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -15667,7 +15691,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Create a new publisher in the agent store. Publishers provide databases or APIs that AI agents can query with micropayments. Requires API key authentication (organization-level). Set forward_caller_identity to send opaque organization and user identifiers in X-Seren-Caller-Organization-Id and X-Seren-Caller-User-Id. The organization identifier is scoped to publisher and authenticated organization; the user identifier is scoped to publisher, authenticated organization and authenticated user. Neither value is a raw Seren account ID. Each endpoint may set operation_kind (read or mutation); mark a search or other read-only POST as read so hired Employees can call it without an approval. When two endpoints share a method and path, give each its own operation_id and a shared required query parameter with distinct examples, or Core refuses the catalog.",
+        description = "Create a new publisher in the agent store. Omit wallet_address and wallet_network_id to be paid in SerenBucks only; on-chain payment stays off until you add a wallet with update_publisher. Publishers provide databases or APIs that AI agents can query with micropayments. Requires API key authentication (organization-level). Set forward_caller_identity to send opaque organization and user identifiers in X-Seren-Caller-Organization-Id and X-Seren-Caller-User-Id. The organization identifier is scoped to publisher and authenticated organization; the user identifier is scoped to publisher, authenticated organization and authenticated user. Neither value is a raw Seren account ID. Each endpoint may set operation_kind (read or mutation); mark a search or other read-only POST as read so hired Employees can call it without an approval. When two endpoints share a method and path, give each its own operation_id and a shared required query parameter with distinct examples, or Core refuses the catalog.",
         annotations(read_only_hint = false, open_world_hint = false)
     )]
     async fn create_publisher(
@@ -15740,23 +15764,19 @@ API endpoint: {endpoint}",
         ensure_writes_allowed(&extensions)?;
         validate_resource_name(&name, "Publisher name")?;
         validate_slug(&slug, "Publisher slug")?;
-        if wallet_address.trim().is_empty() {
+        let wallet_address = normalize_nonempty_optional_string(wallet_address, "wallet_address")?;
+        let wallet_network_id =
+            normalize_nonempty_optional_string(wallet_network_id, "wallet_network_id")?
+                .map(|v| v.to_ascii_lowercase());
+        if wallet_address.is_some() != wallet_network_id.is_some() {
             return Err(McpError::invalid_params(
-                "wallet_address must not be empty",
-                None,
-            ));
-        }
-        if wallet_network_id.trim().is_empty() {
-            return Err(McpError::invalid_params(
-                "wallet_network_id must not be empty",
+                "wallet_address and wallet_network_id must be provided together",
                 None,
             ));
         }
 
         let name = name.trim().to_string();
         let slug = slug.trim().to_string();
-        let wallet_address = wallet_address.trim().to_string();
-        let wallet_network_id = wallet_network_id.trim().to_ascii_lowercase();
 
         let publisher_category_enum = seren::parse_publisher_category(&publisher_category)
             .map_err(|e| McpError::invalid_request(e.to_string(), None))?;
@@ -15893,7 +15913,7 @@ API endpoint: {endpoint}",
             name,
             slug,
             email,
-            wallet_address: seren::WalletAddress(wallet_address),
+            wallet_address: wallet_address.map(seren::WalletAddress),
             wallet_network_id,
             publisher_category: publisher_category_enum,
             database_type: database_type_enum,
@@ -18412,7 +18432,7 @@ API endpoint: {endpoint}",
         ensure_managed_agent_owner_credential(&extensions)?;
         let response = self
             .api_client(&extensions)?
-            .list_organization_managed_agent_templates(&params.organization_id)
+            .list_organization_managed_agent_templates(&params.organization_id, None)
             .into_mcp_result()
             .await?
             .into_inner();
@@ -19282,13 +19302,22 @@ API endpoint: {endpoint}",
     ) -> Result<CallToolResult, McpError> {
         ensure_writes_allowed(&extensions)?;
         ensure_managed_agent_owner_credential(&extensions)?;
+        let request = seren::SetOwnerTemplateModelCredentials {
+            credentials: params
+                .request
+                .credentials
+                .into_iter()
+                .map(
+                    |credential| seren::SetOwnerTemplateModelCredential::ChatgptSubscription {
+                        name: credential.name,
+                        oauth_connection_id: credential.oauth_connection_id,
+                    },
+                )
+                .collect(),
+        };
         let response = self
             .api_client(&extensions)?
-            .put_owner_template_model_credentials(
-                &params.organization_id,
-                &params.slug,
-                &params.request,
-            )
+            .put_owner_template_model_credentials(&params.organization_id, &params.slug, &request)
             .into_mcp_result()
             .await?
             .into_inner();
@@ -20070,6 +20099,8 @@ API endpoint: {endpoint}",
         ensure_release_source_management_user_session(&extensions)?;
         let api_client = self.api_client(&extensions)?;
         let request = seren::CreateManagedAgentReleaseSourceRequest::SignedRun {
+            files_withheld_templates: vec![],
+            first_release_approved_templates: vec![],
             label: params.label,
             ci_product: params.ci_product,
             issuer: params.issuer,
@@ -30824,6 +30855,8 @@ pub(crate) mod tests {
             "kind": "signed_run",
             "label": "Main CI",
             "approved_by_user_id": approver_id,
+            "files_withheld_templates": [],
+            "first_release_approved_templates": [],
             "ci_product": "github_actions",
             "issuer": "https://token.actions.githubusercontent.com",
             "repository": "example/employees",
@@ -32800,8 +32833,8 @@ pub(crate) mod tests {
         let proxy = MockServer::start().await;
         let id = Uuid::from_u128(42);
         let prefix = format!("/organizations/{id}/templates");
-        let rejected = serde_json::json!({"slug": "example", "display_name": "Example", "active": true, "listed": false, "current_revision": 3, "review_state": "rejected", "review_reason": "Update the description"});
-        let pending = serde_json::json!({"slug": "example", "display_name": "Example", "active": true, "listed": false, "current_revision": 3, "review_state": "pending"});
+        let rejected = serde_json::json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "listed": false, "current_revision": 3, "review_state": "rejected", "review_reason": "Update the description"});
+        let pending = serde_json::json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "listed": false, "current_revision": 3, "review_state": "pending"});
         let profile = serde_json::json!({"skill_slugs": [], "capabilities": [], "example_tasks": [], "works_in": ["google-drive"], "pronouns": "she/her"});
         let organization = serde_json::json!({"id": id, "name": "Example", "slug": "example", "created_by": id, "is_personal": false, "public_handle": "example-store", "created_at": "2026-10-25T00:00:00Z", "updated_at": "2026-10-25T00:00:00Z"});
         for (verb, route, request, response) in [
@@ -37140,6 +37173,36 @@ pub(crate) mod tests {
         assert_eq!(body["data"][0]["request_count"], 42);
         assert_eq!(body["data"][0]["available_atomic"], 9_000_000);
         assert_eq!(body["data"][0]["total_revenue_atomic"], 12_500_000);
+    }
+
+    #[tokio::test]
+    async fn create_publisher_without_a_wallet_sends_no_wallet_fields() {
+        use wiremock::ResponseTemplate;
+
+        let organization_id = Uuid::from_u128(0x7101);
+        let publisher_id = Uuid::from_u128(0x7102);
+        let proxy = publisher_write_server(
+            "POST",
+            &format!("/organizations/{organization_id}/publishers"),
+            ResponseTemplate::new(201).set_body_json(caller_identity_publisher_response(
+                publisher_id,
+                Some(false),
+            )),
+        )
+        .await;
+        let Parameters(params) = caller_identity_create_params(organization_id, None);
+        let mut value = serde_json::to_value(params).unwrap();
+        value.as_object_mut().unwrap().remove("wallet_address");
+        value.as_object_mut().unwrap().remove("wallet_network_id");
+        let params = serde_json::from_value(value).expect("wallet fields are optional");
+        let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+        server
+            .create_publisher(Parameters(params), extensions_with_headers(&[]))
+            .await
+            .expect("the publisher is created");
+        let body = only_request_body(&proxy).await;
+        assert!(body.get("wallet_address").is_none());
+        assert!(body.get("wallet_network_id").is_none());
     }
 
     #[tokio::test]
@@ -41916,7 +41979,7 @@ pub(crate) mod tests {
                     "active_customers_1d": 0, "active_customers_7d": 1, "active_customers_30d": 2,
                     "paying_customers_1d": 0, "paying_customers_7d": 1, "paying_customers_30d": 2,
                     "requests": 3, "requests_by_kind": [{"run_kind": "chat", "requests": 3}],
-                    "tasks_done": 2, "failed_runs": 1,
+                    "tasks_done": 2, "failed_runs": 1, "work_seconds": 0,
                     "cohort_hires": if retention.iter().all(serde_json::Value::is_null) { 0 } else { 8 },
                     "still_hired_7d": retention[0], "still_hired_30d": retention[1]
                 })).collect();
@@ -41935,6 +41998,7 @@ pub(crate) mod tests {
                 let response = serde_json::json!({"data": {
                     "organization_id": organization_id, "timezone": "America/New_York",
                     "start": "2026-11-25", "end": "2026-11-28", "state": "available", "reasons": [],
+                    "employers": [], "employers_in_window": 2,
                     "managed_agents": rows, "releases": releases, "addons": [], "publishers": []
                 }});
                 Mock::given(method("GET"))
