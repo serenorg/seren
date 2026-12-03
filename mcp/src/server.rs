@@ -30855,6 +30855,8 @@ pub(crate) mod tests {
             "kind": "signed_run",
             "label": "Main CI",
             "approved_by_user_id": approver_id,
+            "files_withheld_templates": [],
+            "first_release_approved_templates": [],
             "ci_product": "github_actions",
             "issuer": "https://token.actions.githubusercontent.com",
             "repository": "example/employees",
@@ -41977,7 +41979,7 @@ pub(crate) mod tests {
                     "active_customers_1d": 0, "active_customers_7d": 1, "active_customers_30d": 2,
                     "paying_customers_1d": 0, "paying_customers_7d": 1, "paying_customers_30d": 2,
                     "requests": 3, "requests_by_kind": [{"run_kind": "chat", "requests": 3}],
-                    "tasks_done": 2, "failed_runs": 1,
+                    "tasks_done": 2, "failed_runs": 1, "work_seconds": 0,
                     "cohort_hires": if retention.iter().all(serde_json::Value::is_null) { 0 } else { 8 },
                     "still_hired_7d": retention[0], "still_hired_30d": retention[1]
                 })).collect();
@@ -41996,6 +41998,7 @@ pub(crate) mod tests {
                 let response = serde_json::json!({"data": {
                     "organization_id": organization_id, "timezone": "America/New_York",
                     "start": "2026-11-25", "end": "2026-11-28", "state": "available", "reasons": [],
+                    "employers": [], "employers_in_window": 2,
                     "managed_agents": rows, "releases": releases, "addons": [], "publishers": []
                 }});
                 Mock::given(method("GET"))
