@@ -3460,6 +3460,24 @@ pub struct SetSerenAgentTemplateAddonVisibilityParams {
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct CreateSerenAgentBuildOrderParams {
+    pub organization_id: Uuid,
+    pub slug: String,
+    /// Unique purchase key. Reuse the same key when retrying this purchase.
+    pub idempotency_key: Uuid,
+    pub request: seren::CreateBuildOrderRequest,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TransferSerenAgentTemplateParams {
+    pub organization_id: Uuid,
+    pub slug: String,
+    pub request: seren::OfferManagedAgentTemplateTransfer,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PublishSerenAgentTemplateReleaseParams {
     pub organization_id: Uuid,
     pub slug: String,
@@ -20007,6 +20025,110 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
+        description = "Pay Seren to build an Employee from a design specification. Charges the stated price in bought SerenBucks (bonus SerenBucks cannot pay it). Confirm the price with your user first. If the balance is short, create_prepaid_deposit returns a checkout link for your user. Reuse the same idempotency_key when retrying this purchase.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn create_seren_agent_build_order(
+        &self,
+        Parameters(params): Parameters<CreateSerenAgentBuildOrderParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_writes_allowed(&extensions)?;
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .create_managed_agent_build_order(
+                &params.organization_id,
+                &params.slug,
+                &params.idempotency_key,
+                &params.request,
+            )
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "Read a build order: its stage (Plan, Building, Testing, Ready), time left, and anything Seren needs from you.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn get_seren_agent_build_order(
+        &self,
+        Parameters(params): Parameters<SerenAgentTemplateAddonsParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .get_managed_agent_build_order_status(&params.organization_id, &params.slug)
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "Within 30 days of the Employee going live, refund the order. The card-paid part returns to the card and ownership of the Employee moves to Seren; earnings before the move stay yours. Confirm with your user first.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn request_seren_agent_build_refund(
+        &self,
+        Parameters(params): Parameters<SerenAgentTemplateAddonsParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_writes_allowed(&extensions)?;
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .refund_managed_agent_build_order(&params.organization_id, &params.slug)
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "Offer an Employee to another organization for seven days; the receiving Owner must accept to complete the transfer. She keeps her name, page, hires and history; no credential moves with her. Earnings before the transfer stay with your organization. Confirm with your user first.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn transfer_seren_agent_template(
+        &self,
+        Parameters(params): Parameters<TransferSerenAgentTemplateParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_writes_allowed(&extensions)?;
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .offer_managed_agent_template_transfer(
+                &params.organization_id,
+                &params.slug,
+                &params.request,
+            )
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
         description = "Preview publishing an Employee release from one of the organization's managed deployments: the files, settings and publisher tools a release would omit. Publishes nothing. Requires the publishing organization's built-in Owner on a signed-in session or an unrestricted user API key.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -31943,6 +32065,10 @@ pub(crate) mod tests {
             ("preview_seren_agent_deployment_publication", true),
             ("publish_seren_agent_deployment", false),
             ("list_seren_agent_owner_problems", true),
+            ("create_seren_agent_build_order", false),
+            ("get_seren_agent_build_order", true),
+            ("request_seren_agent_build_refund", false),
+            ("transfer_seren_agent_template", false),
             ("list_seren_agent_release_sources", true),
             ("approve_seren_agent_release_source", false),
             ("update_seren_agent_release_source", false),
@@ -31982,6 +32108,10 @@ pub(crate) mod tests {
             Some(true)
         );
         for (name, destructive) in [
+            ("create_seren_agent_build_order", true),
+            ("get_seren_agent_build_order", false),
+            ("request_seren_agent_build_refund", true),
+            ("transfer_seren_agent_template", true),
             ("list_seren_agent_release_sources", false),
             ("approve_seren_agent_release_source", false),
             ("update_seren_agent_release_source", false),
@@ -32043,6 +32173,213 @@ pub(crate) mod tests {
     fn template_catalog_result_json(result: CallToolResult) -> Value {
         let result = serde_json::to_value(result).unwrap();
         serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn create_seren_agent_build_order_sends_owner_request() {
+        use wiremock::matchers::{body_json, header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let upstream = MockServer::start().await;
+        let organization_id = Uuid::new_v4();
+        let idempotency_key = Uuid::new_v4();
+        let body = serde_json::json!({"picture": "female", "source": "uploaded", "specification": "Build a scheduling assistant."});
+        let response = serde_json::json!({"data": {"id": "00000000-0000-4000-8000-000000000001", "template_slug": "example", "amount_atomic": 199000000, "paid_at": "2026-12-03T00:00:00Z", "deadline_at": "2026-12-03T00:00:00Z", "picture": "female", "source": "interview"}});
+        Mock::given(method("POST"))
+            .and(path(format!(
+                "/organizations/{organization_id}/templates/assistant/build-orders"
+            )))
+            .and(header("Authorization", "Bearer owner-key"))
+            .and(header("Idempotency-Key", idempotency_key.to_string()))
+            .and(body_json(&body))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&response))
+            .expect(1)
+            .mount(&upstream)
+            .await;
+        let server = SerenMcpServer::new("owner-key", &upstream.uri()).unwrap();
+        let params = || CreateSerenAgentBuildOrderParams {
+            organization_id,
+            slug: "assistant".into(),
+            request: serde_json::from_value(body.clone()).unwrap(),
+            idempotency_key,
+        };
+        let agent = extensions_with_auth_context(crate::SerenRequestAuthContext {
+            user_id: Uuid::new_v4(),
+            email: None,
+            credential: crate::SerenRequestCredential::AgentApiKey {
+                api_key_id: None,
+                agent_identity_id: Some(Uuid::new_v4()),
+            },
+        });
+        assert!(
+            server
+                .create_seren_agent_build_order(Parameters(params()), agent)
+                .await
+                .is_err()
+        );
+        assert!(
+            server
+                .create_seren_agent_build_order(
+                    Parameters(params()),
+                    extensions_with_headers(&[("x-read-only", "true")])
+                )
+                .await
+                .is_err()
+        );
+        let result = server
+            .create_seren_agent_build_order(Parameters(params()), Extensions::default())
+            .await
+            .unwrap();
+        assert_eq!(template_catalog_result_json(result), response);
+    }
+
+    #[tokio::test]
+    async fn get_seren_agent_build_order_sends_owner_request() {
+        use wiremock::matchers::{body_string, header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let upstream = MockServer::start().await;
+        let organization_id = Uuid::new_v4();
+        let response = serde_json::json!({"data": {"order_id": "00000000-0000-4000-8000-000000000001", "stage": "plan", "paused": false, "deadline_at": "2026-12-03T00:00:00Z", "seconds_left": 7200, "sentence": "example", "skills": []}});
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/organizations/{organization_id}/templates/assistant/build-order/status"
+            )))
+            .and(header("Authorization", "Bearer owner-key"))
+            .and(body_string(""))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&response))
+            .expect(1)
+            .mount(&upstream)
+            .await;
+        let server = SerenMcpServer::new("owner-key", &upstream.uri()).unwrap();
+        let params = || SerenAgentTemplateAddonsParams {
+            organization_id,
+            slug: "assistant".into(),
+        };
+        let agent = extensions_with_auth_context(crate::SerenRequestAuthContext {
+            user_id: Uuid::new_v4(),
+            email: None,
+            credential: crate::SerenRequestCredential::AgentApiKey {
+                api_key_id: None,
+                agent_identity_id: Some(Uuid::new_v4()),
+            },
+        });
+        assert!(
+            server
+                .get_seren_agent_build_order(Parameters(params()), agent)
+                .await
+                .is_err()
+        );
+        let result = server
+            .get_seren_agent_build_order(Parameters(params()), Extensions::default())
+            .await
+            .unwrap();
+        assert_eq!(template_catalog_result_json(result), response);
+    }
+
+    #[tokio::test]
+    async fn request_seren_agent_build_refund_sends_owner_request() {
+        use wiremock::matchers::{body_string, header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let upstream = MockServer::start().await;
+        let organization_id = Uuid::new_v4();
+        let response = serde_json::json!({"data": {"order_id": "00000000-0000-4000-8000-000000000001", "refund_state": "refunding", "parts": []}});
+        Mock::given(method("POST"))
+            .and(path(format!(
+                "/organizations/{organization_id}/templates/assistant/build-order/refund"
+            )))
+            .and(header("Authorization", "Bearer owner-key"))
+            .and(body_string(""))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&response))
+            .expect(1)
+            .mount(&upstream)
+            .await;
+        let server = SerenMcpServer::new("owner-key", &upstream.uri()).unwrap();
+        let params = || SerenAgentTemplateAddonsParams {
+            organization_id,
+            slug: "assistant".into(),
+        };
+        let agent = extensions_with_auth_context(crate::SerenRequestAuthContext {
+            user_id: Uuid::new_v4(),
+            email: None,
+            credential: crate::SerenRequestCredential::AgentApiKey {
+                api_key_id: None,
+                agent_identity_id: Some(Uuid::new_v4()),
+            },
+        });
+        assert!(
+            server
+                .request_seren_agent_build_refund(Parameters(params()), agent)
+                .await
+                .is_err()
+        );
+        assert!(
+            server
+                .request_seren_agent_build_refund(
+                    Parameters(params()),
+                    extensions_with_headers(&[("x-read-only", "true")])
+                )
+                .await
+                .is_err()
+        );
+        let result = server
+            .request_seren_agent_build_refund(Parameters(params()), Extensions::default())
+            .await
+            .unwrap();
+        assert_eq!(template_catalog_result_json(result), response);
+    }
+
+    #[tokio::test]
+    async fn transfer_seren_agent_template_sends_owner_request() {
+        use wiremock::matchers::{body_json, header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let upstream = MockServer::start().await;
+        let organization_id = Uuid::new_v4();
+        let body =
+            serde_json::json!({"to_organization_id": "00000000-0000-4000-8000-000000000002"});
+        let response = serde_json::json!({"data": {"id": "00000000-0000-4000-8000-000000000001", "slug": "example", "display_name": "example", "from_organization_id": "00000000-0000-4000-8000-000000000001", "from_organization_name": "example", "to_organization_id": "00000000-0000-4000-8000-000000000001", "to_organization_name": "example", "expires_at": "2026-12-03T00:00:00Z", "status": "open"}});
+        Mock::given(method("POST"))
+            .and(path(format!(
+                "/organizations/{organization_id}/templates/assistant/transfers"
+            )))
+            .and(header("Authorization", "Bearer owner-key"))
+            .and(body_json(&body))
+            .respond_with(ResponseTemplate::new(201).set_body_json(&response))
+            .expect(1)
+            .mount(&upstream)
+            .await;
+        let server = SerenMcpServer::new("owner-key", &upstream.uri()).unwrap();
+        let params = || TransferSerenAgentTemplateParams {
+            organization_id,
+            slug: "assistant".into(),
+            request: serde_json::from_value(body.clone()).unwrap(),
+        };
+        let agent = extensions_with_auth_context(crate::SerenRequestAuthContext {
+            user_id: Uuid::new_v4(),
+            email: None,
+            credential: crate::SerenRequestCredential::AgentApiKey {
+                api_key_id: None,
+                agent_identity_id: Some(Uuid::new_v4()),
+            },
+        });
+        assert!(
+            server
+                .transfer_seren_agent_template(Parameters(params()), agent)
+                .await
+                .is_err()
+        );
+        assert!(
+            server
+                .transfer_seren_agent_template(
+                    Parameters(params()),
+                    extensions_with_headers(&[("x-read-only", "true")])
+                )
+                .await
+                .is_err()
+        );
+        let result = server
+            .transfer_seren_agent_template(Parameters(params()), Extensions::default())
+            .await
+            .unwrap();
+        assert_eq!(template_catalog_result_json(result), response);
     }
 
     #[tokio::test]
