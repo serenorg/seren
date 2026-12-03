@@ -32191,7 +32191,7 @@ pub(crate) mod tests {
             .and(header("Authorization", "Bearer owner-key"))
             .and(header("Idempotency-Key", idempotency_key.to_string()))
             .and(body_json(&body))
-            .respond_with(ResponseTemplate::new(201).set_body_json(&response))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&response))
             .expect(1)
             .mount(&upstream)
             .await;
