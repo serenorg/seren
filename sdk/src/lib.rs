@@ -2566,7 +2566,7 @@ mod tests {
 
     fn organization_template_wire(review_state: &str) -> serde_json::Value {
         let mut wire = json!({"slug": "research", "display_name": "Researcher", "active": true,
-            "listed": false, "current_revision": 7, "review_state": review_state,
+            "catalog_listed": false, "draft": false, "files_withheld": false, "listed": false, "current_revision": 7, "review_state": review_state,
             "source_deployment_id": Uuid::new_v4()});
         if review_state == "rejected" {
             wire["review_reason"] = json!("Add a clearer job description.");
@@ -3836,6 +3836,9 @@ mod tests {
                     "display_name": "Analyst",
                     "active": true,
                     "listed": true,
+                    "catalog_listed": false,
+                    "draft": false,
+                    "files_withheld": false,
                     "current_revision": 3,
                     "review_state": "approved",
                     "release": {
@@ -3850,6 +3853,9 @@ mod tests {
                     "display_name": "Legacy Agent",
                     "active": true,
                     "listed": false,
+                    "catalog_listed": false,
+                    "draft": false,
+                    "files_withheld": false,
                     "current_revision": 1,
                     "review_state": "pending",
                     "release": null

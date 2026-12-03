@@ -32831,8 +32831,8 @@ pub(crate) mod tests {
         let proxy = MockServer::start().await;
         let id = Uuid::from_u128(42);
         let prefix = format!("/organizations/{id}/templates");
-        let rejected = serde_json::json!({"slug": "example", "display_name": "Example", "active": true, "listed": false, "current_revision": 3, "review_state": "rejected", "review_reason": "Update the description"});
-        let pending = serde_json::json!({"slug": "example", "display_name": "Example", "active": true, "listed": false, "current_revision": 3, "review_state": "pending"});
+        let rejected = serde_json::json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "listed": false, "current_revision": 3, "review_state": "rejected", "review_reason": "Update the description"});
+        let pending = serde_json::json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "listed": false, "current_revision": 3, "review_state": "pending"});
         let profile = serde_json::json!({"skill_slugs": [], "capabilities": [], "example_tasks": [], "works_in": ["google-drive"], "pronouns": "she/her"});
         let organization = serde_json::json!({"id": id, "name": "Example", "slug": "example", "created_by": id, "is_personal": false, "public_handle": "example-store", "created_at": "2026-10-25T00:00:00Z", "updated_at": "2026-10-25T00:00:00Z"});
         for (verb, route, request, response) in [
