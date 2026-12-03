@@ -18601,7 +18601,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "List the publishing organization's Employee templates, with each one's listing preference, review state and any rejection reason. Requires a direct organization Owner.",
+        description = "List the publishing organization's Employee templates, including unlisted drafts, with each one's listing preference, review state and any rejection reason. Requires a direct organization Owner.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn list_organization_seren_agent_templates(
@@ -18612,7 +18612,7 @@ API endpoint: {endpoint}",
         ensure_managed_agent_owner_credential(&extensions)?;
         let response = self
             .api_client(&extensions)?
-            .list_organization_managed_agent_templates(&params.organization_id, None)
+            .list_organization_managed_agent_templates(&params.organization_id, Some(true))
             .into_mcp_result()
             .await?
             .into_inner();
@@ -32148,8 +32148,8 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn create_seren_agent_template_draft_sends_snapshot_request() {
-        use wiremock::matchers::{body_json, header, method, path};
+    async fn created_seren_agent_template_draft_is_visible_in_owner_listing() {
+        use wiremock::matchers::{body_json, header, method, path, query_param};
         use wiremock::{Mock, MockServer, ResponseTemplate};
         let proxy = MockServer::start().await;
         let id = Uuid::from_u128(42);
@@ -32160,6 +32160,19 @@ pub(crate) mod tests {
             .and(header("authorization", "Bearer owner-key"))
             .and(body_json(request.clone()))
             .respond_with(ResponseTemplate::new(201).set_body_json(response.clone()))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+        let listing = serde_json::json!({"data": [{
+            "slug": "example", "display_name": "Example", "active": false,
+            "catalog_listed": false, "draft": true, "files_withheld": false,
+            "listed": false, "current_revision": 0, "review_state": "pending"
+        }]});
+        Mock::given(method("GET"))
+            .and(path(format!("/organizations/{id}/templates")))
+            .and(query_param("include_drafts", "true"))
+            .and(header("authorization", "Bearer owner-key"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing.clone()))
             .expect(1)
             .mount(&proxy)
             .await;
@@ -32194,6 +32207,22 @@ pub(crate) mod tests {
             .await
             .unwrap();
         assert_eq!(template_catalog_result_json(result), response);
+        let created = template_catalog_result_json(
+            // Read-only listing must still expose the newly created unlisted draft.
+            server
+                .list_organization_seren_agent_templates(
+                    Parameters(OrganizationTemplatesParams {
+                        organization_id: id,
+                    }),
+                    extensions_with_headers(&[("x-read-only", "true")]),
+                )
+                .await
+                .unwrap(),
+        );
+        assert_eq!(created, listing);
+        assert_eq!(created["data"][0]["slug"], response["data"]["slug"]);
+        assert_eq!(created["data"][0]["draft"], true);
+        assert_eq!(created["data"][0]["listed"], false);
         proxy.verify().await;
     }
 
