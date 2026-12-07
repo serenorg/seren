@@ -34325,6 +34325,45 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn template_profile_reminder_params_preserve_presence_and_schema() {
+        for request in [
+            serde_json::json!({"job_title": null}),
+            serde_json::json!({"standing_reminder": null}),
+            serde_json::json!({"standing_reminder": "界".repeat(300)}),
+        ] {
+            let params: UpdateSerenAgentTemplateProfileParams = serde_json::from_value(
+                serde_json::json!({"organization_id": Uuid::nil(), "slug": "example", "request": request})
+            ).unwrap();
+            assert_eq!(serde_json::to_value(params.request).unwrap(), request);
+        }
+        for text in ["界".repeat(301), "a\tb".to_owned(), "a\u{2028}b".to_owned()] {
+            assert!(serde_json::from_value::<UpdateSerenAgentTemplateProfileParams>(
+                serde_json::json!({"organization_id": Uuid::nil(), "slug": "example", "request": {"standing_reminder": text}})
+            ).is_err());
+        }
+        let server = SerenMcpServer::new("test-key", "http://localhost").unwrap();
+        let tools = server.tool_router.list_all();
+        let tool = tools
+            .iter()
+            .find(|tool| tool.name == "update_seren_agent_template_profile")
+            .unwrap();
+        let schema = Value::Object((*tool.input_schema).clone());
+        let request = &schema["properties"]["request"];
+        let request = request
+            .get("$ref")
+            .and_then(Value::as_str)
+            .map_or(request, |reference| {
+                schema
+                    .pointer(reference.strip_prefix('#').unwrap())
+                    .unwrap()
+            });
+        let reminder = &request["properties"]["standing_reminder"];
+        assert_eq!(reminder["type"], serde_json::json!(["string", "null"]));
+        assert_eq!(reminder["minLength"], 1);
+        assert_eq!(reminder["maxLength"], 300);
+    }
+
+    #[test]
     fn template_catalog_tools_require_owned_routes_and_typed_requests() {
         let server = SerenMcpServer::new("test-key", "http://localhost").unwrap();
         let tools = server.tool_router.list_all();

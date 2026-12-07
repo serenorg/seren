@@ -65,6 +65,14 @@ pub struct PutManagedAgentTemplateProfile {
         deserialize_with = "deserialize_double_option"
     )]
     pub tagline: Option<Option<crate::Tagline>>,
+    /// Publisher-supplied standing reminder. Omit to retain it; null clears it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_optional_standing_reminder"
+    )]
+    #[schemars(with = "Option<String>", length(min = 1, max = 300))]
+    pub standing_reminder: Option<Option<String>>,
     /// Each tool at most once, in the order the card shows them.
     #[serde(
         default,
@@ -97,6 +105,26 @@ where
         )));
     }
     Ok(Some(name))
+}
+
+fn deserialize_optional_standing_reminder<'de, D>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<String>::deserialize(deserializer)?;
+    if let Some(text) = &value
+        && (!(1..=300).contains(&text.chars().count())
+            || text.chars().any(|character| {
+                character.is_control() || matches!(character, '\u{2028}' | '\u{2029}')
+            }))
+    {
+        return Err(serde::de::Error::custom(
+            "standing_reminder must contain 1-300 characters without controls or line separators",
+        ));
+    }
+    Ok(Some(value))
 }
 
 fn deserialize_optional_list<'de, T, D, const MAX: usize>(
@@ -493,6 +521,39 @@ pub struct ReplicationSlotResponse {
 mod template_profile_patch_tests {
     use super::PutManagedAgentTemplateProfile;
     use serde_json::json;
+
+    #[test]
+    fn standing_reminder_preserves_presence_and_validates_unicode_text() {
+        for wire in [
+            json!({}),
+            json!({"standing_reminder": null}),
+            json!({"standing_reminder": "Follow the Employer's instructions."}),
+            json!({"standing_reminder": "界".repeat(300)}),
+        ] {
+            let request: PutManagedAgentTemplateProfile =
+                serde_json::from_value(wire.clone()).unwrap();
+            assert_eq!(serde_json::to_value(request).unwrap(), wire);
+        }
+        for text in [
+            "".to_owned(),
+            "界".repeat(301),
+            "a\nb".to_owned(),
+            "a\rb".to_owned(),
+            "a\tb".to_owned(),
+            "a\0b".to_owned(),
+            "a\u{85}b".to_owned(),
+            "a\u{2028}b".to_owned(),
+            "a\u{2029}b".to_owned(),
+        ] {
+            assert!(
+                serde_json::from_value::<PutManagedAgentTemplateProfile>(
+                    json!({"standing_reminder": text})
+                )
+                .is_err(),
+                "{text:?}"
+            );
+        }
+    }
 
     #[test]
     fn profile_patch_preserves_omission_clear_and_supplied_values() {

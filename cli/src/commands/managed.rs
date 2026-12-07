@@ -3006,6 +3006,29 @@ mod tests {
         );
     }
 
+    #[test]
+    fn profile_request_file_preserves_standing_reminder() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("profile.json");
+        for wire in [
+            json!({"job_title": null}),
+            json!({"standing_reminder": null}),
+            json!({"standing_reminder": "界".repeat(300)}),
+        ] {
+            fs::write(&path, serde_json::to_vec(&wire).unwrap()).unwrap();
+            let request: seren::PutManagedAgentTemplateProfile = request_file(&path).unwrap();
+            assert_eq!(serde_json::to_value(request).unwrap(), wire);
+        }
+        for text in ["界".repeat(301), "a\0b".to_owned(), "a\u{2029}b".to_owned()] {
+            fs::write(
+                &path,
+                serde_json::to_vec(&json!({"standing_reminder": text})).unwrap(),
+            )
+            .unwrap();
+            assert!(request_file::<seren::PutManagedAgentTemplateProfile>(&path).is_err());
+        }
+    }
+
     #[tokio::test]
     async fn template_catalog_commands_preserve_profile_presence_and_listing_state() {
         use wiremock::matchers::{body_json, header, method, path};

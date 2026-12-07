@@ -2441,6 +2441,8 @@ mod tests {
             json!({"capabilities": [], "example_tasks": [], "works_in": []}),
             json!({"job_title": "Researcher", "pronouns": "she/her", "works_in": ["gmail"]}),
             json!({"display_name": "Research Partner"}),
+            json!({"standing_reminder": null}),
+            json!({"standing_reminder": "界".repeat(300)}),
         ] {
             let server = MockServer::start().await;
             let organization_id = Uuid::new_v4();
