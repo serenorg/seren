@@ -3029,6 +3029,55 @@ mod tests {
         }
     }
 
+    /// Checks request-file forwarding only; fixtures do not prove producer read-back.
+    #[tokio::test]
+    async fn template_profile_reminder_cli_forwards_presence() {
+        use wiremock::matchers::{body_json, header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let organization_id = Uuid::from_u128(42);
+        let dir = tempfile::tempdir().unwrap();
+        let request_path = dir.path().join("profile.json");
+        for request in [
+            json!({"tagline": null}),
+            json!({"standing_reminder": null}),
+            json!({"standing_reminder": "界".repeat(300)}),
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(method("PUT"))
+                .and(path(format!(
+                    "/organizations/{organization_id}/templates/example/profile"
+                )))
+                .and(header("Authorization", "Bearer seren_test_key"))
+                .and(body_json(request.clone()))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": {
+                    "capabilities": [], "skill_slugs": [], "example_tasks": [],
+                    "works_in": [], "pronouns": "they/them"
+                }})))
+                .expect(1)
+                .mount(&server)
+                .await;
+            fs::write(&request_path, serde_json::to_vec(&request).unwrap()).unwrap();
+            let ctx = CommandContext::new(
+                Some(server.uri()),
+                Some("seren_test_key".into()),
+                OutputFormat::Json,
+            );
+            execute(
+                ManagedAction::ManagedTemplateProfile {
+                    action: TemplateProfileAction::Update {
+                        organization_id,
+                        template: "example".into(),
+                        request: request_path.clone(),
+                    },
+                },
+                &ctx,
+            )
+            .await
+            .unwrap();
+            server.verify().await;
+        }
+    }
+
     #[tokio::test]
     async fn template_catalog_commands_preserve_profile_presence_and_listing_state() {
         use wiremock::matchers::{body_json, header, method, path};

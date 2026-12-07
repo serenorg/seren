@@ -34229,6 +34229,43 @@ pub(crate) mod tests {
         proxy.verify().await;
     }
 
+    /// Checks the outgoing tool request only; producer read-back needs the live API contract.
+    #[tokio::test]
+    async fn template_profile_reminder_tool_forwards_presence() {
+        use wiremock::matchers::{body_json, header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let id = Uuid::nil();
+        for request in [
+            serde_json::json!({"tagline": null}),
+            serde_json::json!({"standing_reminder": null}),
+            serde_json::json!({"standing_reminder": "界".repeat(300)}),
+        ] {
+            let proxy = MockServer::start().await;
+            Mock::given(method("PUT"))
+                .and(path(format!("/organizations/{id}/templates/example/profile")))
+                .and(header("Authorization", "Bearer owner-key"))
+                .and(body_json(request.clone()))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"data": {
+                    "avatar_url": null, "skill_slugs": [], "capabilities": [], "description": null,
+                    "example_tasks": [], "job_title": null, "pronouns": "they/them",
+                    "tagline": null, "works_in": []
+                }})))
+                .expect(1)
+                .mount(&proxy)
+                .await;
+            let params = serde_json::from_value(serde_json::json!({
+                "organization_id": id, "slug": "example", "request": request
+            }))
+            .unwrap();
+            let server = SerenMcpServer::new("owner-key", &proxy.uri()).unwrap();
+            server
+                .update_seren_agent_template_profile(Parameters(params), Extensions::default())
+                .await
+                .unwrap();
+            proxy.verify().await;
+        }
+    }
+
     #[tokio::test]
     async fn template_profile_rename_sends_name_and_keeps_core_refusals() {
         use wiremock::matchers::{body_json, method, path};
