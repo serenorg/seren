@@ -102,6 +102,7 @@ async-trait = { workspace = true }
 async-stream = { workspace = true }
 futures = { workspace = true }
 html-escape = { workspace = true }
+pulldown-cmark = { version = "0.13", default-features = false }
 tower_governor = { workspace = true }
 lru = "0.19"
 tokio-stream = "0.1"

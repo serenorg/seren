@@ -355,6 +355,7 @@ pub(crate) struct ManagedAgentMcpServer {
     api_base_url: String,
     http: reqwest::Client,
     visits_token: Option<String>,
+    pictures: crate::reply_pictures::ReplyPictures,
 }
 
 impl ManagedAgentMcpServer {
@@ -363,6 +364,7 @@ impl ManagedAgentMcpServer {
             api_base_url: api_base_url.trim_end_matches('/').to_string(),
             http,
             visits_token: None,
+            pictures: crate::reply_pictures::ReplyPictures::from_env(),
         }
     }
 
@@ -995,6 +997,7 @@ impl ManagedAgentMcpServer {
                 .collect();
             parts.push(status_message);
             let mut content = vec![ContentBlock::text(parts.join("\n\n"))];
+            self.pictures.attach(&mut content).await;
             self.attach_files(&job, bearer, &replies, &mut content)
                 .await?;
             return Ok(CallToolResponse::Complete(CallToolResult::error(content)));
@@ -1016,6 +1019,7 @@ impl ManagedAgentMcpServer {
                 .unwrap_or_default()
                 .to_string(),
         )];
+        self.pictures.attach(&mut content).await;
         self.attach_files(&job, bearer, &[reply], &mut content)
             .await?;
         Ok(CallToolResponse::Complete(CallToolResult::success(content)))
@@ -2011,6 +2015,66 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(response_text(response), "Completed report");
+        }
+    }
+
+    #[tokio::test]
+    async fn report_pictures_in_completed_and_failed_results() {
+        for status in ["completed", "failed"] {
+            let core = MockServer::start().await;
+            let site = MockServer::start().await;
+            Mock::given(path("/product"))
+                .respond_with(
+                    ResponseTemplate::new(200).set_body_raw(b"picture".to_vec(), "image/png"),
+                )
+                .expect(1)
+                .mount(&site)
+                .await;
+            let deployment_id = Uuid::new_v4();
+            mount_hires(&core, &[deployment_id]).await;
+            let text = "Product ![view](https://pictures.test/product)";
+            Mock::given(method("GET"))
+                .and(path(format!("/publishers/seren-cloud/deployments/{deployment_id}/conversations/mcp/messages")))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": {"messages": [
+                    {"role":"user", "client_message_id":"picture-job"},
+                    {"role":"assistant", "content":text, "run_summary":{"status":status, "status_message":"Run failed."}}
+                ], "has_more": false}}))).mount(&core).await;
+            let mut server = ManagedAgentMcpServer::new(&core.uri(), reqwest::Client::new());
+            server.pictures = crate::reply_pictures::ReplyPictures::test_site(&site.uri());
+            let job = JobId {
+                deployment_id,
+                conversation_id: "mcp".into(),
+                client_message_id: "picture-job".into(),
+            };
+            let CallToolResponse::Complete(result) = server
+                .get_report(
+                    &listing(),
+                    &arguments(json!({"job_id":job.encode()})),
+                    "Bearer secret-core-token",
+                )
+                .await
+                .unwrap()
+            else {
+                panic!("complete result")
+            };
+            let value = serde_json::to_value(result).unwrap();
+            assert_eq!(value["isError"], status == "failed");
+            assert_eq!(
+                value["content"][0]["text"],
+                if status == "failed" {
+                    format!("{text}\n\nRun failed.")
+                } else {
+                    text.to_string()
+                }
+            );
+            assert_eq!(value["content"][1]["type"], "image");
+            assert_eq!(value["content"][1]["mimeType"], "image/png");
+            assert_eq!(value["content"][1]["data"], BASE64.encode(b"picture"));
+            assert!(
+                !site.received_requests().await.unwrap()[0]
+                    .headers
+                    .contains_key("authorization")
+            );
         }
     }
 

@@ -6105,6 +6105,7 @@ dependencies = [
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "prometheus",
+ "pulldown-cmark",
  "rand 0.10.4",
  "reqwest",
  "rmcp",
