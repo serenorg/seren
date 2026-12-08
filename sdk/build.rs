@@ -2044,7 +2044,7 @@ fn validate_query_result_cell_schema(spec: &serde_json::Value) -> anyhow::Result
     Ok(())
 }
 
-/// Preserve explicit unavailable retention values when SDK replies become JSON again.
+/// Preserve explicit unavailable retention and profile reminder values in JSON replies.
 /// These optional API fields must serialize as null, rather than disappearing.
 fn preserve_customer_retention_nulls(syntax: &mut syn::File) {
     use syn::visit_mut::VisitMut;
@@ -2053,13 +2053,19 @@ fn preserve_customer_retention_nulls(syntax: &mut syn::File) {
 
     impl VisitMut for RetentionNulls {
         fn visit_item_struct_mut(&mut self, item: &mut syn::ItemStruct) {
-            if item.ident == "SellerManagedAgentCustomers" {
+            if item.ident == "SellerManagedAgentCustomers"
+                || item.ident == "ManagedAgentTemplateProfile"
+                || item.ident == "ManagedAgentTemplateProfileEdit"
+                || item.ident == "DataResponseManagedAgentTemplateProfileEditData"
+                || item.ident == "DataResponseTemplatePictureData"
+                || item.ident == "TemplatePicture"
+            {
                 for field in &mut item.fields {
-                    if field
-                        .ident
-                        .as_ref()
-                        .is_some_and(|name| name == "still_hired_7d" || name == "still_hired_30d")
-                    {
+                    if field.ident.as_ref().is_some_and(|name| {
+                        name == "still_hired_7d"
+                            || name == "still_hired_30d"
+                            || name == "standing_reminder"
+                    }) {
                         field.attrs.retain_mut(|attr| {
                             if !attr.path().is_ident("serde") {
                                 return true;

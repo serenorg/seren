@@ -18998,7 +18998,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Change only supplied Employee catalog profile fields. Omission preserves a field, null clears text, and an empty list clears that list. Requires a nonempty request and a built-in Owner with an unrestricted credential of the publishing organization. Set display_name (1-255 characters, never null) to rename the Employee; its address never changes. A rename costs $1.00 in SerenBucks from the caller's own wallet, which bonus SerenBucks can pay, and an unchanged name is free. The old name is retired: no Owner can choose it again for any Employee. Confirm the new name and the charge with your user before renaming. Seren refuses a retired name with managed_agent_template_name_retired and a wallet that can't cover the rename with InsufficientPaymentBalance; report those refusals as they are. A successful rename returns rename with the previous name and the charge. Use upload_seren_agent_template_avatar to upload or replace the picture and delete_seren_agent_template_avatar to remove it.",
+        description = "Change only supplied Employee catalog profile fields. Omission preserves a field, null clears text, and an empty list clears that list. standing_reminder is publisher-supplied plain text of 1-300 Unicode characters without controls or line separators; omit it to keep it or send null to clear it. Requires a nonempty request and a built-in Owner with an unrestricted credential of the publishing organization. Set display_name (1-255 characters, never null) to rename the Employee; its address never changes. A rename costs $1.00 in SerenBucks from the caller's own wallet, which bonus SerenBucks can pay, and an unchanged name is free. The old name is retired: no Owner can choose it again for any Employee. Confirm the new name and the charge with your user before renaming. Seren refuses a retired name with managed_agent_template_name_retired and a wallet that can't cover the rename with InsufficientPaymentBalance; report those refusals as they are. A successful rename returns rename with the previous name and the charge. Use upload_seren_agent_template_avatar to upload or replace the picture and delete_seren_agent_template_avatar to remove it.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -32299,7 +32299,7 @@ pub(crate) mod tests {
             let params = || {
                 serde_json::from_value(serde_json::json!({"organization_id": id, "slug": "example", "request": request})).unwrap()
             };
-            let response = serde_json::json!({"data": {"skill_slugs": [], "capabilities": [], "example_tasks": [], "works_in": [], "pronouns": "she/her", "avatar_url": "https://example.com/picture.jpg", "charged_to": "creator", "included_left": 0}});
+            let response = serde_json::json!({"data": {"skill_slugs": [], "capabilities": [], "example_tasks": [], "works_in": [], "standing_reminder": null, "pronouns": "she/her", "avatar_url": "https://example.com/picture.jpg", "charged_to": "creator", "included_left": 0}});
             Mock::given(method("POST"))
                 .and(path(format!(
                     "/organizations/{id}/templates/example/pictures"
@@ -32344,7 +32344,7 @@ pub(crate) mod tests {
         let proxy = MockServer::start().await;
         let id = Uuid::from_u128(42);
         let request = serde_json::json!({"figure": "female", "included_only": true});
-        let response = serde_json::json!({"data": {"skill_slugs": [], "capabilities": [], "example_tasks": [], "works_in": [], "pronouns": "she/her", "avatar_url": "https://example.com/saved.jpg", "charged_to": "seren", "included_left": 2}});
+        let response = serde_json::json!({"data": {"skill_slugs": [], "capabilities": [], "example_tasks": [], "works_in": [], "standing_reminder": null, "pronouns": "she/her", "avatar_url": "https://example.com/saved.jpg", "charged_to": "seren", "included_left": 2}});
         Mock::given(method("POST"))
             .and(path(format!(
                 "/organizations/{id}/templates/example/pictures"
@@ -33796,7 +33796,7 @@ pub(crate) mod tests {
         let prefix = format!("/organizations/{id}/templates");
         let rejected = serde_json::json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "listed": false, "current_revision": 3, "review_state": "rejected", "review_reason": "Update the description"});
         let pending = serde_json::json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "listed": false, "current_revision": 3, "review_state": "pending"});
-        let profile = serde_json::json!({"skill_slugs": [], "capabilities": [], "example_tasks": [], "works_in": ["google-drive"], "pronouns": "she/her"});
+        let profile = serde_json::json!({"skill_slugs": [], "capabilities": [], "example_tasks": [], "works_in": ["google-drive"], "standing_reminder": null, "pronouns": "she/her"});
         let organization = serde_json::json!({"id": id, "name": "Example", "slug": "example", "created_by": id, "is_personal": false, "public_handle": "example-store", "created_at": "2026-10-25T00:00:00Z", "updated_at": "2026-10-25T00:00:00Z"});
         for (verb, route, request, response) in [
             (
@@ -34229,6 +34229,77 @@ pub(crate) mod tests {
         proxy.verify().await;
     }
 
+    /// Exercises tool forwarding and JSON read-back against the published profile contract.
+    #[tokio::test]
+    async fn template_profile_reminder_tool_forwards_presence() {
+        use wiremock::matchers::{body_json, header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let id = Uuid::nil();
+        for request in [
+            serde_json::json!({"tagline": null}),
+            serde_json::json!({"standing_reminder": null}),
+            serde_json::json!({"standing_reminder": "界".repeat(300)}),
+        ] {
+            let reminder = request
+                .get("standing_reminder")
+                .cloned()
+                .unwrap_or(serde_json::json!("Saved reminder"));
+            let proxy = MockServer::start().await;
+            Mock::given(method("PUT"))
+                .and(path(format!("/organizations/{id}/templates/example/profile")))
+                .and(header("Authorization", "Bearer owner-key"))
+                .and(body_json(request.clone()))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"data": {
+                    "avatar_url": null, "skill_slugs": [], "capabilities": [], "description": null,
+                    "example_tasks": [], "job_title": null, "pronouns": "they/them",
+                    "tagline": null, "works_in": [], "standing_reminder": reminder
+                }})))
+                .expect(1)
+                .mount(&proxy)
+                .await;
+            Mock::given(method("GET"))
+                .and(path(format!(
+                    "/organizations/{id}/templates/example/profile"
+                )))
+                .and(header("Authorization", "Bearer owner-key"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(
+                    serde_json::json!({"data": {
+                        "skill_slugs": [], "capabilities": [], "example_tasks": [],
+                        "pronouns": "they/them", "works_in": [], "standing_reminder": reminder
+                    }}),
+                ))
+                .expect(1)
+                .mount(&proxy)
+                .await;
+            let params = serde_json::from_value(serde_json::json!({
+                "organization_id": id, "slug": "example", "request": request
+            }))
+            .unwrap();
+            let server = SerenMcpServer::new("owner-key", &proxy.uri()).unwrap();
+            let result = server
+                .update_seren_agent_template_profile(Parameters(params), Extensions::default())
+                .await
+                .unwrap();
+            let updated: Value =
+                serde_json::from_str(&result.content[0].as_text().unwrap().text).unwrap();
+            assert_eq!(updated["data"].get("standing_reminder"), Some(&reminder));
+            let result = server
+                .get_seren_agent_template_profile(
+                    Parameters(OwnedSerenAgentTemplateParams {
+                        organization_id: id,
+                        slug: "example".into(),
+                    }),
+                    Extensions::default(),
+                )
+                .await
+                .unwrap();
+            let read: Value =
+                serde_json::from_str(&result.content[0].as_text().unwrap().text).unwrap();
+            assert_eq!(read["data"].get("standing_reminder"), Some(&reminder));
+            proxy.verify().await;
+        }
+    }
+
     #[tokio::test]
     async fn template_profile_rename_sends_name_and_keeps_core_refusals() {
         use wiremock::matchers::{body_json, method, path};
@@ -34322,6 +34393,45 @@ pub(crate) mod tests {
         }
         assert!(instructions.contains("publish_seren_agent_template_release"));
         assert!(!instructions.contains("For guided Employee creation"));
+    }
+
+    #[test]
+    fn template_profile_reminder_params_preserve_presence_and_schema() {
+        for request in [
+            serde_json::json!({"job_title": null}),
+            serde_json::json!({"standing_reminder": null}),
+            serde_json::json!({"standing_reminder": "界".repeat(300)}),
+        ] {
+            let params: UpdateSerenAgentTemplateProfileParams = serde_json::from_value(
+                serde_json::json!({"organization_id": Uuid::nil(), "slug": "example", "request": request})
+            ).unwrap();
+            assert_eq!(serde_json::to_value(params.request).unwrap(), request);
+        }
+        for text in ["界".repeat(301), "a\tb".to_owned(), "a\u{2028}b".to_owned()] {
+            assert!(serde_json::from_value::<UpdateSerenAgentTemplateProfileParams>(
+                serde_json::json!({"organization_id": Uuid::nil(), "slug": "example", "request": {"standing_reminder": text}})
+            ).is_err());
+        }
+        let server = SerenMcpServer::new("test-key", "http://localhost").unwrap();
+        let tools = server.tool_router.list_all();
+        let tool = tools
+            .iter()
+            .find(|tool| tool.name == "update_seren_agent_template_profile")
+            .unwrap();
+        let schema = Value::Object((*tool.input_schema).clone());
+        let request = &schema["properties"]["request"];
+        let request = request
+            .get("$ref")
+            .and_then(Value::as_str)
+            .map_or(request, |reference| {
+                schema
+                    .pointer(reference.strip_prefix('#').unwrap())
+                    .unwrap()
+            });
+        let reminder = &request["properties"]["standing_reminder"];
+        assert_eq!(reminder["type"], serde_json::json!(["string", "null"]));
+        assert_eq!(reminder["minLength"], 1);
+        assert_eq!(reminder["maxLength"], 300);
     }
 
     #[test]
