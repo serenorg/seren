@@ -32299,7 +32299,7 @@ pub(crate) mod tests {
             let params = || {
                 serde_json::from_value(serde_json::json!({"organization_id": id, "slug": "example", "request": request})).unwrap()
             };
-            let response = serde_json::json!({"data": {"skill_slugs": [], "capabilities": [], "example_tasks": [], "works_in": [], "pronouns": "she/her", "avatar_url": "https://example.com/picture.jpg", "charged_to": "creator", "included_left": 0}});
+            let response = serde_json::json!({"data": {"skill_slugs": [], "capabilities": [], "example_tasks": [], "works_in": [], "standing_reminder": null, "pronouns": "she/her", "avatar_url": "https://example.com/picture.jpg", "charged_to": "creator", "included_left": 0}});
             Mock::given(method("POST"))
                 .and(path(format!(
                     "/organizations/{id}/templates/example/pictures"
@@ -32344,7 +32344,7 @@ pub(crate) mod tests {
         let proxy = MockServer::start().await;
         let id = Uuid::from_u128(42);
         let request = serde_json::json!({"figure": "female", "included_only": true});
-        let response = serde_json::json!({"data": {"skill_slugs": [], "capabilities": [], "example_tasks": [], "works_in": [], "pronouns": "she/her", "avatar_url": "https://example.com/saved.jpg", "charged_to": "seren", "included_left": 2}});
+        let response = serde_json::json!({"data": {"skill_slugs": [], "capabilities": [], "example_tasks": [], "works_in": [], "standing_reminder": null, "pronouns": "she/her", "avatar_url": "https://example.com/saved.jpg", "charged_to": "seren", "included_left": 2}});
         Mock::given(method("POST"))
             .and(path(format!(
                 "/organizations/{id}/templates/example/pictures"
@@ -33796,7 +33796,7 @@ pub(crate) mod tests {
         let prefix = format!("/organizations/{id}/templates");
         let rejected = serde_json::json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "listed": false, "current_revision": 3, "review_state": "rejected", "review_reason": "Update the description"});
         let pending = serde_json::json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "listed": false, "current_revision": 3, "review_state": "pending"});
-        let profile = serde_json::json!({"skill_slugs": [], "capabilities": [], "example_tasks": [], "works_in": ["google-drive"], "pronouns": "she/her"});
+        let profile = serde_json::json!({"skill_slugs": [], "capabilities": [], "example_tasks": [], "works_in": ["google-drive"], "standing_reminder": null, "pronouns": "she/her"});
         let organization = serde_json::json!({"id": id, "name": "Example", "slug": "example", "created_by": id, "is_personal": false, "public_handle": "example-store", "created_at": "2026-10-25T00:00:00Z", "updated_at": "2026-10-25T00:00:00Z"});
         for (verb, route, request, response) in [
             (
