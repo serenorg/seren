@@ -22391,6 +22391,138 @@
           "transfer_refund"
         ]
       },
+      "AgentGuardrailOnFail": {
+        "type": "string",
+        "enum": [
+          "retry",
+          "block",
+          "fix",
+          "human"
+        ]
+      },
+      "AgentGuardrailPolicy": {
+        "type": "object",
+        "description": "Typed guardrail policy attached to a managed agent.",
+        "required": [
+          "name",
+          "target",
+          "validator"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "human_inbox": {
+            "type": "boolean",
+            "description": "When true, fail events route into the unified approval inbox for human review."
+          },
+          "max_retries": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "Unique within the deployment; used in `guardrail_pass`/`guardrail_fail`\nevents."
+          },
+          "on_fail": {
+            "$ref": "#/components/schemas/AgentGuardrailOnFail"
+          },
+          "target": {
+            "$ref": "#/components/schemas/AgentGuardrailTarget"
+          },
+          "tool": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional tool name; when present, the guardrail only fires on that tool."
+          },
+          "validator": {
+            "$ref": "#/components/schemas/AgentGuardrailValidator"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AgentGuardrailTarget": {
+        "type": "string",
+        "enum": [
+          "input",
+          "output",
+          "tool_input",
+          "tool_output"
+        ]
+      },
+      "AgentGuardrailValidator": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "pattern",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "regex"
+                ]
+              },
+              "pattern": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "prompt",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "llm_judge"
+                ]
+              },
+              "model": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "prompt": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "function_ref",
+              "kind"
+            ],
+            "properties": {
+              "function_ref": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "custom_fn"
+                ]
+              }
+            }
+          }
+        ]
+      },
       "AgentInfo": {
         "type": "object",
         "description": "Agent information returned on successful registration",
@@ -46396,6 +46528,13 @@
               "$ref": "#/components/schemas/GuardedSubmissionRule"
             },
             "description": "Browser form submissions only the customer may send, from the live window. Rules use exact lowercase DNS hosts, uppercase methods, and absolute paths with complete * segments."
+          },
+          "guardrails": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentGuardrailPolicy"
+            },
+            "description": "Guardrails enforced on every hired copy's inputs, tool inputs, or outputs. Omit for none."
           },
           "hires_per_employer": {
             "$ref": "#/components/schemas/ManagedAgentTemplateHiresPerEmployer",

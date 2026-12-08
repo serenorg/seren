@@ -149,3 +149,67 @@ fn guarded_purchase_rule_keeps_a_ringana_checkout() {
         assert_eq!(encoded[field], wire[field]);
     }
 }
+
+#[tokio::test]
+async fn template_files_guardrails_survive_read_edit_release() {
+    for guardrails in [
+        None,
+        Some(json!([
+            {"name": "output-format", "target": "output", "validator": {"kind": "regex", "pattern": "^Report:"}, "on_fail": "block", "human_inbox": true, "max_retries": 2},
+            {"name": "quality", "target": "output", "validator": {"kind": "llm_judge", "prompt": "Check evidence", "model": "judge"}, "on_fail": "retry"},
+            {"name": "custom", "target": "tool_output", "tool": "query", "validator": {"kind": "custom_fn", "function_ref": "checks.validate"}, "on_fail": "human"}
+        ])),
+    ] {
+        let server = MockServer::start().await;
+        let organization_id = Uuid::from_u128(42);
+        let mut defaults = json!({
+            "mode": "job", "model_policy": "balanced", "max_runtime_seconds": 300,
+            "browser": {"display": "headless", "max_session_seconds": 60},
+            "network_egress": [], "script_publisher_grants": []
+        });
+        if let Some(policies) = &guardrails {
+            defaults["guardrails"] = policies.clone();
+        }
+        Mock::given(method("GET"))
+            .and(path(format!("/organizations/{organization_id}/templates/example/files")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": {
+                "revision": 48, "source_bundle_sha256": "a".repeat(64),
+                "bundle": {"instructions": [{"kind": "skill", "path": "SKILL.md", "content": "Report:"}], "assets": []},
+                "deploy_defaults": defaults
+            }})))
+            .expect(1).mount(&server).await;
+        let client = Client::new(&server.uri()).unwrap();
+        let files = client
+            .get_managed_agent_template_files(&organization_id, "example")
+            .await
+            .unwrap()
+            .into_inner();
+        let read = serde_json::to_value(&files).unwrap();
+        if let Some(policies) = &guardrails {
+            assert_eq!(&read["data"]["deploy_defaults"]["guardrails"], policies);
+        }
+        let mut edited = read["data"]["deploy_defaults"].clone();
+        edited["max_runtime_seconds"] = json!(600);
+        let wire = json!({"display_name": "Example", "source_bundle_id": Uuid::from_u128(43),
+            "source_commit_sha": "b".repeat(40), "listed": true, "deploy_defaults": edited});
+        let request: seren::PublishManagedAgentTemplateReleaseRequest =
+            serde_json::from_value(wire.clone()).unwrap();
+        Mock::given(method("POST"))
+            .and(path(format!(
+                "/organizations/{organization_id}/templates/example/releases"
+            )))
+            .and(body_json(wire))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": {
+                "slug": "example", "revision": 49, "created": false, "revision_added": true,
+                "active": true, "listed": true, "review_state": "approved", "providers": []
+            }})))
+            .expect(1)
+            .mount(&server)
+            .await;
+        client
+            .publish_managed_agent_template_release(&organization_id, "example", &request)
+            .await
+            .unwrap();
+        server.verify().await;
+    }
+}
