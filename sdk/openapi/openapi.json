@@ -30549,6 +30549,17 @@
                   }
                 ]
               },
+              "standing_reminder": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/StandingReminder",
+                    "description": "Publisher-set reminder shown in update alerts, at most 300 plain-text characters."
+                  }
+                ]
+              },
               "tagline": {
                 "oneOf": [
                   {
@@ -47155,6 +47166,17 @@
               }
             ]
           },
+          "standing_reminder": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StandingReminder",
+                "description": "Publisher-set reminder shown in update alerts, at most 300 plain-text characters."
+              }
+            ]
+          },
           "tagline": {
             "oneOf": [
               {
@@ -54075,6 +54097,17 @@
               }
             ]
           },
+          "standing_reminder": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StandingReminder",
+                "description": "Reminder of what the managed agent does and never does. Null removes it."
+              }
+            ]
+          },
           "tagline": {
             "oneOf": [
               {
@@ -56562,6 +56595,11 @@
           "qualified",
           "mandate"
         ]
+      },
+      "StandingReminder": {
+        "type": "string",
+        "maxLength": 300,
+        "minLength": 1
       },
       "StartManagedAgentTemplateTestRunRequest": {
         "type": "object",
