@@ -8,6 +8,7 @@ mod middleware;
 mod money;
 mod oauth;
 mod passwords;
+mod reply_pictures;
 mod server;
 mod skills;
 mod telemetry;
