@@ -54,6 +54,7 @@ impl ReplyPictures {
         // Url normalizes an explicit :443 away; inspect the original authority too.
         let authority = address.split_once("://")?.1.split(['/', '?', '#']).next()?;
         (url.scheme() == "https"
+            && !authority.is_empty()
             && !authority.contains([':', '@', '\\'])
             && url.username().is_empty()
             && url.password().is_none()
@@ -259,6 +260,7 @@ mod tests {
             "https://user@pictures.test/a",
             "https://user:secret@pictures.test/a",
             "https://pictures.test:443/a",
+            "https:///pictures.test:443/a",
             "https://pictures.test:8443/a",
             "https://pictures.test\\@elsewhere.test/a",
             "https://pictures.test.evil/a",
@@ -364,7 +366,7 @@ mod tests {
                 "slow",
                 ResponseTemplate::new(200)
                     .set_body_raw("slow", "image/png")
-                    .set_delay(Duration::from_millis(200)),
+                    .set_delay(Duration::from_secs(2)),
             ),
             ("status", ResponseTemplate::new(403)),
             (
@@ -383,7 +385,7 @@ mod tests {
         }
         let mut pictures = ReplyPictures::test_site(&site.uri());
         pictures.max_bytes = 10;
-        pictures.timeout = Duration::from_millis(80);
+        pictures.timeout = Duration::from_millis(500);
         let text = [
             "redirect", "port", "large", "type", "slow", "status", "allowed",
         ]
