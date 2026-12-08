@@ -115,7 +115,7 @@ where
 {
     let value = Option::<String>::deserialize(deserializer)?;
     if let Some(text) = &value
-        && (!(1..=300).contains(&text.chars().count())
+        && (!(1..=300).contains(&text.trim().chars().count())
             || text.chars().any(|character| {
                 character.is_control() || matches!(character, '\u{2028}' | '\u{2029}')
             }))
@@ -124,7 +124,7 @@ where
             "standing_reminder must contain 1-300 characters without controls or line separators",
         ));
     }
-    Ok(Some(value))
+    Ok(Some(value.map(|text| text.trim().to_owned())))
 }
 
 fn deserialize_optional_list<'de, T, D, const MAX: usize>(
@@ -553,6 +553,26 @@ mod template_profile_patch_tests {
                 "{text:?}"
             );
         }
+    }
+
+    #[test]
+    fn standing_reminder_matches_producer_whitespace_handling() {
+        for text in ["   ", "\u{2003}"] {
+            assert!(
+                serde_json::from_value::<PutManagedAgentTemplateProfile>(
+                    json!({"standing_reminder": text})
+                )
+                .is_err()
+            );
+        }
+        let request: PutManagedAgentTemplateProfile = serde_json::from_value(
+            json!({"standing_reminder": format!("  {}  ", "界".repeat(300))}),
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(request).unwrap(),
+            json!({"standing_reminder": "界".repeat(300)})
+        );
     }
 
     #[test]

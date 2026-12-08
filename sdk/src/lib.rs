@@ -2430,7 +2430,7 @@ mod tests {
         json!({"avatar_url": "https://example.com/avatar.png", "skill_slugs": [], "capabilities": ["Research"],
             "description": "Find primary sources.", "example_tasks": ["Summarize a report"],
             "job_title": "Researcher", "pronouns": "they/them", "tagline": "Research made clear",
-            "works_in": ["1password", "google-drive", "slack"]})
+            "standing_reminder": null, "works_in": ["1password", "google-drive", "slack"]})
     }
 
     #[tokio::test]
@@ -2465,6 +2465,52 @@ mod tests {
                 .unwrap()
                 .into_inner();
             assert_eq!(serde_json::to_value(response).unwrap(), response_wire);
+            server.verify().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn standing_reminder_http_reads_text_and_null_after_updates() {
+        for reminder in [json!(null), json!("界".repeat(300))] {
+            let server = MockServer::start().await;
+            let id = Uuid::new_v4();
+            let route = format!("/organizations/{id}/templates/research/profile");
+            let request_wire = json!({"standing_reminder": reminder});
+            let request = serde_json::from_value(request_wire.clone()).unwrap();
+            let mut profile = template_profile_wire();
+            profile["standing_reminder"] = reminder.clone();
+            let response_wire = json!({"data": profile});
+            Mock::given(method("PUT"))
+                .and(path(&route))
+                .and(body_json(request_wire))
+                .respond_with(ResponseTemplate::new(200).set_body_json(response_wire.clone()))
+                .expect(1)
+                .mount(&server)
+                .await;
+            Mock::given(method("GET"))
+                .and(path(&route))
+                .respond_with(ResponseTemplate::new(200).set_body_json(response_wire.clone()))
+                .expect(1)
+                .mount(&server)
+                .await;
+            let client = Client::new(&server.uri()).unwrap();
+            let updated = client
+                .put_managed_agent_template_profile(&id, "research", &request)
+                .await
+                .unwrap()
+                .into_inner();
+            let read = client
+                .get_managed_agent_template_profile(&id, "research")
+                .await
+                .unwrap()
+                .into_inner();
+            assert_eq!(
+                serde_json::to_value(updated).unwrap()["data"]["standing_reminder"],
+                reminder
+            );
+            let read = serde_json::to_value(read).unwrap();
+            assert!(read["data"].get("standing_reminder").is_some());
+            assert_eq!(read["data"]["standing_reminder"], reminder);
             server.verify().await;
         }
     }
@@ -3210,7 +3256,7 @@ mod tests {
             let server = MockServer::start().await;
             let payload = json!({
                 "data": {
-                    "avatar_url": "https://example.com/avatar.png",
+                    "avatar_url": "https://example.com/avatar.png", "standing_reminder": null,
                     "skill_slugs": [], "capabilities": ["Research"], "example_tasks": [], "works_in": [], "pronouns": "they/them"
                 }
             });

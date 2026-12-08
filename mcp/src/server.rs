@@ -18998,7 +18998,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Change only supplied Employee catalog profile fields. Omission preserves a field, null clears text, and an empty list clears that list. Requires a nonempty request and a built-in Owner with an unrestricted credential of the publishing organization. Set display_name (1-255 characters, never null) to rename the Employee; its address never changes. A rename costs $1.00 in SerenBucks from the caller's own wallet, which bonus SerenBucks can pay, and an unchanged name is free. The old name is retired: no Owner can choose it again for any Employee. Confirm the new name and the charge with your user before renaming. Seren refuses a retired name with managed_agent_template_name_retired and a wallet that can't cover the rename with InsufficientPaymentBalance; report those refusals as they are. A successful rename returns rename with the previous name and the charge. Use upload_seren_agent_template_avatar to upload or replace the picture and delete_seren_agent_template_avatar to remove it.",
+        description = "Change only supplied Employee catalog profile fields. Omission preserves a field, null clears text, and an empty list clears that list. standing_reminder is publisher-supplied plain text of 1-300 Unicode characters without controls or line separators; omit it to keep it or send null to clear it. Requires a nonempty request and a built-in Owner with an unrestricted credential of the publishing organization. Set display_name (1-255 characters, never null) to rename the Employee; its address never changes. A rename costs $1.00 in SerenBucks from the caller's own wallet, which bonus SerenBucks can pay, and an unchanged name is free. The old name is retired: no Owner can choose it again for any Employee. Confirm the new name and the charge with your user before renaming. Seren refuses a retired name with managed_agent_template_name_retired and a wallet that can't cover the rename with InsufficientPaymentBalance; report those refusals as they are. A successful rename returns rename with the previous name and the charge. Use upload_seren_agent_template_avatar to upload or replace the picture and delete_seren_agent_template_avatar to remove it.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -34240,6 +34240,10 @@ pub(crate) mod tests {
             serde_json::json!({"standing_reminder": null}),
             serde_json::json!({"standing_reminder": "界".repeat(300)}),
         ] {
+            let reminder = request
+                .get("standing_reminder")
+                .cloned()
+                .unwrap_or(serde_json::json!("Saved reminder"));
             let proxy = MockServer::start().await;
             Mock::given(method("PUT"))
                 .and(path(format!("/organizations/{id}/templates/example/profile")))
@@ -34248,7 +34252,7 @@ pub(crate) mod tests {
                 .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"data": {
                     "avatar_url": null, "skill_slugs": [], "capabilities": [], "description": null,
                     "example_tasks": [], "job_title": null, "pronouns": "they/them",
-                    "tagline": null, "works_in": []
+                    "tagline": null, "works_in": [], "standing_reminder": reminder
                 }})))
                 .expect(1)
                 .mount(&proxy)
@@ -34258,10 +34262,14 @@ pub(crate) mod tests {
             }))
             .unwrap();
             let server = SerenMcpServer::new("owner-key", &proxy.uri()).unwrap();
-            server
+            let result = server
                 .update_seren_agent_template_profile(Parameters(params), Extensions::default())
                 .await
                 .unwrap();
+            assert!(result_contains(
+                &result,
+                reminder.as_str().unwrap_or("null")
+            ));
             proxy.verify().await;
         }
     }

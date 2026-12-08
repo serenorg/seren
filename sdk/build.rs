@@ -2053,13 +2053,16 @@ fn preserve_customer_retention_nulls(syntax: &mut syn::File) {
 
     impl VisitMut for RetentionNulls {
         fn visit_item_struct_mut(&mut self, item: &mut syn::ItemStruct) {
-            if item.ident == "SellerManagedAgentCustomers" {
+            if item.ident == "SellerManagedAgentCustomers"
+                || item.ident == "ManagedAgentTemplateProfile"
+                || item.ident == "ManagedAgentTemplateProfileEdit"
+            {
                 for field in &mut item.fields {
-                    if field
-                        .ident
-                        .as_ref()
-                        .is_some_and(|name| name == "still_hired_7d" || name == "still_hired_30d")
-                    {
+                    if field.ident.as_ref().is_some_and(|name| {
+                        name == "still_hired_7d"
+                            || name == "still_hired_30d"
+                            || name == "standing_reminder"
+                    }) {
                         field.attrs.retain_mut(|attr| {
                             if !attr.path().is_ident("serde") {
                                 return true;
