@@ -35743,6 +35743,13 @@
             },
             "description": "Browser form submissions only the customer may send, from the live window. Rules use exact lowercase DNS hosts, uppercase methods, and absolute paths with complete * segments."
           },
+          "guardrails": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentGuardrailPolicy"
+            },
+            "description": "Guardrails enforced on every hired copy's inputs, tool inputs, or outputs. Omit for none."
+          },
           "hires_per_employer": {
             "$ref": "#/components/schemas/ManagedAgentTemplateHiresPerEmployer",
             "description": "`many` lets one Employer hold several live hires, each hired with its\nown `hire_name`. Defaults to `one` when omitted."
