@@ -31892,7 +31892,9 @@ pub(crate) mod tests {
                 "max_runtime_seconds": 300,
                 "browser": {"display": "headless", "max_session_seconds": 60},
                 "network_egress": [],
-                "script_publisher_grants": []
+                "script_publisher_grants": [],
+                "guardrails": [{"name": "report-format", "target": "output",
+                    "validator": {"kind": "regex", "pattern": "^Report:"}, "on_fail": "block"}]
             }
         });
         let mut expected_request = request.clone();
@@ -32449,7 +32451,9 @@ pub(crate) mod tests {
         }, "deploy_defaults": {
             "mode": "job", "model_policy": "balanced", "max_runtime_seconds": 300,
             "browser": {"display": "headless", "max_session_seconds": 60},
-            "network_egress": [], "script_publisher_grants": []
+            "network_egress": [], "script_publisher_grants": [],
+            "guardrails": [{"name": "report-format", "target": "output",
+                "validator": {"kind": "regex", "pattern": "^Report:"}, "on_fail": "block"}]
         }}});
         let params = || OwnedSerenAgentTemplateParams {
             organization_id: id,
@@ -32527,7 +32531,9 @@ pub(crate) mod tests {
         }, "deploy_defaults": {
             "mode": "job", "model_policy": "balanced", "max_runtime_seconds": 300,
             "browser": {"display": "headless", "max_session_seconds": 60},
-            "network_egress": [], "script_publisher_grants": []
+            "network_egress": [], "script_publisher_grants": [],
+            "guardrails": [{"name": "report-format", "target": "output",
+                "validator": {"kind": "regex", "pattern": "^Report:"}, "on_fail": "block"}]
         }}});
         for (file_path, content) in [
             ("SKILL.md", "# Example"),
