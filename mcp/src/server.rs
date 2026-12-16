@@ -34055,7 +34055,7 @@ pub(crate) mod tests {
         use wiremock::{Mock, MockServer, ResponseTemplate};
         let proxy = MockServer::start().await;
         let problem_id = Uuid::from_u128(44);
-        let response = serde_json::json!({
+        let mut response = serde_json::json!({
             "data": [{
                 "id": problem_id,
                 "template_slug": "example",
@@ -34071,6 +34071,14 @@ pub(crate) mod tests {
                 "last_seen_at": "2026-11-11T10:05:00Z"
             }]
         });
+        let mut problem_with_run = response["data"][0].clone();
+        problem_with_run["id"] = serde_json::json!(Uuid::from_u128(45));
+        problem_with_run["reference"] = serde_json::json!("P-9A2B");
+        problem_with_run["latest_run_code"] = serde_json::json!("R-TEST");
+        response["data"]
+            .as_array_mut()
+            .unwrap()
+            .push(problem_with_run);
         Mock::given(method("GET"))
             .and(path("/publishers/seren-agent/owner-problems"))
             .and(query_param("include_resolved", "true"))
