@@ -26392,6 +26392,13 @@
                   "type": "string",
                   "format": "date-time"
                 },
+                "latest_run_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The latest run that raised this problem, as its code in the managed agent's run list."
+                },
                 "limit_atomic": {
                   "type": [
                     "integer",
@@ -32068,6 +32075,13 @@
           "last_seen_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "latest_run_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The latest run that raised this problem, as its code in the managed agent's run list."
           },
           "limit_atomic": {
             "type": [
