@@ -4110,7 +4110,7 @@ mod tests {
     fn proposed_releases_describe_the_required_approval() {
         let hold: seren::HeldReleaseSummary = serde_json::from_value(json!({
             "id": Uuid::from_u128(91), "slug": "analyst", "reason": "source_proposal",
-            "changes_fingerprint": "a".repeat(64), "status": "pending",
+            "changes_fingerprint": "a".repeat(64), "status": "pending", "source_label": "Main CI",
             "created_at": "2026-12-17T00:00:00Z"
         }))
         .unwrap();
