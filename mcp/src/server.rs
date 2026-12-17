@@ -25742,6 +25742,7 @@ pub(crate) mod tests {
                 .cloned()
                 .collect();
             expected.insert("organization_id".into());
+            expected.insert("userinfo_name_path".into());
             if name == "update_org_oauth_provider" {
                 expected.extend(["provider_id".into(), "is_active".into()]);
             }
