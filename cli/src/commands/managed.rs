@@ -3115,7 +3115,7 @@ mod tests {
             Some("seren_test_key".into()),
             OutputFormat::Json,
         );
-        let template = json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "listed": false, "current_revision": 3, "review_state": "pending"});
+        let template = json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "owner_connection": "sign_in_only", "created_at": "2026-12-17T00:00:00Z", "listed": false, "current_revision": 3, "review_state": "pending"});
         let profile = json!({"capabilities": [], "skill_slugs": [], "example_tasks": [], "works_in": [], "pronouns": "they/them"});
         let prefix = format!("/organizations/{organization_id}/templates");
         for (verb, route, request, response) in [

@@ -32210,7 +32210,7 @@ pub(crate) mod tests {
             .await;
         let listing = serde_json::json!({"data": [{
             "slug": "example", "display_name": "Example", "active": false,
-            "catalog_listed": false, "draft": true, "files_withheld": false,
+            "catalog_listed": false, "draft": true, "files_withheld": false, "owner_connection": "sign_in_only", "created_at": "2026-12-17T00:00:00Z",
             "listed": false, "current_revision": 0, "review_state": "pending"
         }]});
         Mock::given(method("GET"))
@@ -33856,8 +33856,8 @@ pub(crate) mod tests {
         let proxy = MockServer::start().await;
         let id = Uuid::from_u128(42);
         let prefix = format!("/organizations/{id}/templates");
-        let rejected = serde_json::json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "listed": false, "current_revision": 3, "review_state": "rejected", "review_reason": "Update the description"});
-        let pending = serde_json::json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "listed": false, "current_revision": 3, "review_state": "pending"});
+        let rejected = serde_json::json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "owner_connection": "sign_in_only", "created_at": "2026-12-17T00:00:00Z", "listed": false, "current_revision": 3, "review_state": "rejected", "review_reason": "Update the description"});
+        let pending = serde_json::json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "owner_connection": "sign_in_only", "created_at": "2026-12-17T00:00:00Z", "listed": false, "current_revision": 3, "review_state": "pending"});
         let profile = serde_json::json!({"skill_slugs": [], "capabilities": [], "example_tasks": [], "works_in": ["google-drive"], "standing_reminder": null, "pronouns": "she/her"});
         let organization = serde_json::json!({"id": id, "name": "Example", "slug": "example", "created_by": id, "is_personal": false, "public_handle": "example-store", "created_at": "2026-10-25T00:00:00Z", "updated_at": "2026-10-25T00:00:00Z"});
         for (verb, route, request, response) in [
