@@ -31643,6 +31643,14 @@ pub(crate) mod tests {
             {"change": "browser_changed", "after": {"display": "headed", "max_session_seconds": 600}},
             {"change": "browser_changed", "before": {"display": "headed", "max_session_seconds": 600}}
         ]);
+        let mut expected_browser_changes = browser_changes.clone();
+        for change in expected_browser_changes.as_array_mut().unwrap() {
+            for side in ["before", "after"] {
+                if change[side].is_null() {
+                    change.as_object_mut().unwrap().remove(side);
+                }
+            }
+        }
         let mut access_changes = vec![store_change.clone()];
         access_changes.extend(browser_changes.as_array().unwrap().iter().cloned());
         let unknown_change = serde_json::json!({
@@ -31755,7 +31763,7 @@ pub(crate) mod tests {
         assert_eq!(changes.len(), 6);
         assert_eq!(
             &changes[2..],
-            browser_changes.as_array().unwrap().as_slice()
+            expected_browser_changes.as_array().unwrap().as_slice()
         );
         assert_eq!(changes[0]["change"], "store_password_rules_changed");
         assert_eq!(changes[0]["after"][0]["alias"], "ringana_login");
@@ -31780,7 +31788,7 @@ pub(crate) mod tests {
         assert_eq!(approved["data"]["access_changes"][1], unknown_change);
         assert_eq!(
             &approved["data"]["access_changes"].as_array().unwrap()[2..],
-            browser_changes.as_array().unwrap().as_slice()
+            expected_browser_changes.as_array().unwrap().as_slice()
         );
 
         let partial = template_catalog_result_json(
