@@ -203,6 +203,7 @@ fn remove_unsupported_operations(
 ) -> anyhow::Result<()> {
     const MULTIPART_PATHS: &[&str] = &[
         "/users/me/avatar",
+        "/organizations/{organization_id}/avatar",
         "/organizations/{organization_id}/templates/{slug}/avatar",
         "/organizations/{organization_id}/addons/{name}/thumbnail",
     ];
@@ -229,6 +230,11 @@ fn remove_unsupported_operations(
     // address check and deletion replies are two success types Progenitor
     // can't return from one method.
     const PROVIDER_NOTICE_OPERATIONS: &[&str] = &["receive_zoom_app_removal"];
+    // Hand-written methods preserve the distinct JSON and empty success replies.
+    const OPTIONAL_JSON_OPERATIONS: &[&str] = &[
+        "get_managed_agent_template_source_files",
+        "execute_participant_memory_runtime_operation",
+    ];
     // Omit this operation while its path template and declared parameters disagree.
     const MISDECLARED_PATH_PARAMETER_OPERATIONS: &[&str] = &["list_managed_agent_template_bundles"];
     const METHODS: [&str; 8] = [
@@ -278,8 +284,9 @@ fn remove_unsupported_operations(
                     return true;
                 }
                 let id = operation["operationId"].as_str();
-                id.is_some_and(|id| MULTIPLE_MEDIA_TYPE_OPERATIONS.contains(&id))
-                    && request_media_type_count(operation) > 1
+                id.is_some_and(|id| OPTIONAL_JSON_OPERATIONS.contains(&id))
+                    || id.is_some_and(|id| MULTIPLE_MEDIA_TYPE_OPERATIONS.contains(&id))
+                        && request_media_type_count(operation) > 1
                     || id.is_some_and(|id| MISDECLARED_PATH_PARAMETER_OPERATIONS.contains(&id))
                         && !unmatched_path_parameters(path, operation).is_empty()
                     || id.is_some_and(|id| SCHEMALESS_REPLY_OPERATIONS.contains(&id))
@@ -2222,6 +2229,24 @@ fn main() -> anyhow::Result<()> {
 
     let spec_str = fs::read_to_string(openapi_dir.join("openapi.json"))?;
     let mut raw_json: serde_json::Value = serde_json::from_str(&spec_str)?;
+
+    // Core's merchant handlers share the Rust name `read`. Give each new
+    // operation a distinct client method without changing the exported spec.
+    for (path, operation_id) in [
+        (
+            "/managed-agent-merchants/{merchant_id}/associates/{deployment_id}",
+            "get_managed_agent_merchant_associate",
+        ),
+        (
+            "/managed-agent-merchants/{merchant_id}/sale-invoices/{invoice_id}",
+            "get_managed_agent_merchant_sale_invoice",
+        ),
+    ] {
+        let operation = &mut raw_json["paths"][path]["get"];
+        if operation["operationId"] == "read" {
+            operation["operationId"] = serde_json::json!(operation_id);
+        }
+    }
 
     // Merge per-publisher specs so the generated client includes publisher endpoints.
     merge_publisher_spec(

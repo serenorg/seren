@@ -6,6 +6,72 @@ use wiremock::{
     matchers::{body_json, method, path, query_param},
 };
 
+#[test]
+fn browser_defaults_are_optional_and_strict() {
+    for browser in [
+        None,
+        Some(json!(null)),
+        Some(json!({"display": "headed", "max_session_seconds": 600})),
+    ] {
+        let mut wire = json!({"mode": "job", "model_policy": "balanced", "max_runtime_seconds": 900,
+            "network_egress": [], "script_publisher_grants": []});
+        if let Some(browser) = browser {
+            wire["browser"] = browser;
+        }
+        let defaults: seren::ManagedAgentTemplateDeployDefaults =
+            serde_json::from_value(wire.clone()).unwrap();
+        let encoded = serde_json::to_value(defaults).unwrap();
+        let test_request: seren::StartManagedAgentTemplateTestRunRequest = serde_json::from_value(json!({
+            "source_bundle_id": Uuid::from_u128(2), "message": "Summarize the report", "deploy_defaults": wire
+        })).unwrap();
+        assert_eq!(
+            serde_json::to_value(test_request).unwrap()["deploy_defaults"],
+            encoded
+        );
+        if wire["browser"].is_null() {
+            wire.as_object_mut().unwrap().remove("browser");
+        }
+        assert_eq!(encoded, wire);
+        wire["unknown_default"] = json!(true);
+        assert!(
+            serde_json::from_value::<seren::ManagedAgentTemplateDeployDefaults>(wire)
+                .unwrap_err()
+                .to_string()
+                .contains("unknown field")
+        );
+    }
+}
+
+#[test]
+fn browser_access_changes_allow_absent_sides() {
+    let browser = json!({"display": "headed", "max_session_seconds": 600});
+    for (before, after) in [
+        (None, Some(browser.clone())),
+        (Some(json!(null)), Some(browser.clone())),
+        (Some(browser.clone()), None),
+        (Some(browser.clone()), Some(json!(null))),
+        (Some(browser.clone()), Some(browser.clone())),
+        (None, None),
+    ] {
+        let mut wire = json!({"change": "browser_changed"});
+        if let Some(before) = before {
+            wire["before"] = before;
+        }
+        if let Some(after) = after {
+            wire["after"] = after;
+        }
+        let change: seren::TemplateAccessChange = serde_json::from_value(wire.clone()).unwrap();
+        let encoded = serde_json::to_value(change).unwrap();
+        for side in ["before", "after"] {
+            if wire[side].is_null() {
+                assert!(encoded.get(side).is_none());
+            } else {
+                assert_eq!(encoded[side], wire[side]);
+            }
+        }
+    }
+}
+
 #[tokio::test]
 async fn standing_approval_preserves_exact_lease_and_entry_identity() {
     let server = MockServer::start().await;
@@ -164,7 +230,6 @@ async fn template_files_guardrails_survive_read_edit_release() {
         let organization_id = Uuid::from_u128(42);
         let mut defaults = json!({
             "mode": "job", "model_policy": "balanced", "max_runtime_seconds": 300,
-            "browser": {"display": "headless", "max_session_seconds": 60},
             "network_egress": [], "script_publisher_grants": []
         });
         if let Some(policies) = &guardrails {
@@ -232,4 +297,183 @@ async fn template_files_guardrails_survive_read_edit_release() {
             .unwrap();
         server.verify().await;
     }
+}
+
+#[tokio::test]
+async fn refreshed_multipart_upload_preserves_file_authentication_and_errors() {
+    use wiremock::matchers::{body_string_contains, header};
+    let organization_id = Uuid::from_u128(91);
+    for status in [200, 403, 413] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(format!("/organizations/{organization_id}/avatar")))
+            .and(header("authorization", "Bearer owner-key"))
+            .and(body_string_contains(
+                "name=\"file\"; filename=\"picture.png\"",
+            ))
+            .and(body_string_contains("synthetic-image"))
+            .respond_with(
+                ResponseTemplate::new(status)
+                    .set_body_json(json!({"data": {"avatar_url": "/picture.png"}})),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let client =
+            Client::from_config(&seren::ClientConfig::new("owner-key").with_base_url(server.uri()))
+                .unwrap();
+        let result = client
+            .upload_organization_avatar(
+                &organization_id,
+                "picture.png",
+                b"synthetic-image".to_vec(),
+            )
+            .await;
+        if status == 200 {
+            assert_eq!(result.unwrap().data.avatar_url, "/picture.png");
+        } else {
+            assert_eq!(result.unwrap_err().status().unwrap().as_u16(), status);
+        }
+        server.verify().await;
+    }
+}
+
+#[tokio::test]
+async fn refreshed_optional_json_operations_preserve_both_successes_and_refusals() {
+    let organization_id = Uuid::from_u128(91);
+    let conversation_id = Uuid::from_u128(92);
+    let files = json!({"data": {"display_name": "Example", "revision": 1,
+        "source_bundle_sha256": "a".repeat(64), "bundle": {"instructions": [{"kind": "skill", "path": "SKILL.md", "content": "# Example"}], "assets": []},
+        "deploy_defaults": {"mode": "job", "model_policy": "balanced", "max_runtime_seconds": 300,
+            "network_egress": [], "script_publisher_grants": []}}});
+    for status in [200, 204, 403] {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/organizations/{organization_id}/templates/team%2Fexample/source-files"
+            )))
+            .and(query_param("known_revision", "1"))
+            .respond_with(if status == 204 {
+                ResponseTemplate::new(status)
+            } else {
+                ResponseTemplate::new(status).set_body_json(&files)
+            })
+            .expect(1)
+            .mount(&server)
+            .await;
+        let result = Client::new(&server.uri())
+            .unwrap()
+            .get_managed_agent_template_source_files(&organization_id, "team/example", Some(1))
+            .await;
+        match status {
+            200 => assert_eq!(
+                serde_json::to_value(result.unwrap().unwrap().into_inner()).unwrap()["data"]["display_name"],
+                "Example"
+            ),
+            204 => assert!(result.unwrap().is_none()),
+            _ => assert_eq!(result.unwrap_err().status().unwrap().as_u16(), status),
+        }
+        server.verify().await;
+    }
+    for status in [202, 204, 403] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(format!(
+                "/service/private-memory/{organization_id}/{conversation_id}/capture"
+            )))
+            .and(body_json(json!({"text": "A private note"})))
+            .respond_with(if status == 204 {
+                ResponseTemplate::new(status)
+            } else {
+                ResponseTemplate::new(status).set_body_json(json!({"data": {"accepted": true}}))
+            })
+            .expect(1)
+            .mount(&server)
+            .await;
+        let result = Client::new(&server.uri())
+            .unwrap()
+            .execute_participant_memory_runtime_operation(
+                &organization_id,
+                &conversation_id,
+                "capture",
+                &json!({"text": "A private note"}),
+            )
+            .await;
+        match status {
+            202 => assert_eq!(result.unwrap().unwrap().data["accepted"], true),
+            204 => assert!(result.unwrap().is_none()),
+            _ => assert_eq!(result.unwrap_err().status().unwrap().as_u16(), status),
+        }
+        server.verify().await;
+    }
+}
+
+#[tokio::test]
+async fn refreshed_merchant_read_methods_keep_distinct_paths() {
+    let id = Uuid::from_u128(91);
+    let server = MockServer::start().await;
+    for suffix in [format!("associates/{id}"), format!("sale-invoices/{id}")] {
+        Mock::given(method("GET"))
+            .and(path(format!("/managed-agent-merchants/{id}/{suffix}")))
+            .respond_with(ResponseTemplate::new(403))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let client = Client::new(&server.uri()).unwrap();
+    assert_eq!(
+        client
+            .get_managed_agent_merchant_associate(&id, &id)
+            .await
+            .unwrap_err()
+            .status()
+            .unwrap()
+            .as_u16(),
+        403
+    );
+    assert_eq!(
+        client
+            .get_managed_agent_merchant_sale_invoice(&id, &id)
+            .await
+            .unwrap_err()
+            .status()
+            .unwrap()
+            .as_u16(),
+        403
+    );
+    server.verify().await;
+}
+
+#[test]
+fn refreshed_handwritten_requests_keep_optional_fields_and_null_resets() {
+    for field in [
+        "files_withheld_templates",
+        "first_release_approved_templates",
+        "proposes_only_templates",
+    ] {
+        for value in [json!([]), json!(["analyst"])] {
+            let wire = json!({field: value});
+            let request: seren::UpdateManagedAgentReleaseSourceRequest =
+                serde_json::from_value(wire.clone()).unwrap();
+            assert_eq!(serde_json::to_value(request).unwrap(), wire);
+        }
+        let request: seren::UpdateManagedAgentReleaseSourceRequest =
+            serde_json::from_value(json!({field: null})).unwrap();
+        assert_eq!(serde_json::to_value(request).unwrap(), json!({}));
+    }
+    for wire in [
+        json!({}),
+        json!({"userinfo_name_path": null}),
+        json!({"userinfo_name_path": "/account/name"}),
+    ] {
+        let request: seren::UpdateOAuthProviderRequest =
+            serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(request).unwrap(), wire);
+    }
+    assert!(
+        serde_json::from_value::<seren::UpdateOAuthProviderRequest>(
+            json!({"userinfo_name_path": 42})
+        )
+        .is_err()
+    );
 }
