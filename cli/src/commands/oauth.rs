@@ -441,6 +441,7 @@ mod tests {
         account: &str,
     ) -> UserOAuthConnectionResponse {
         UserOAuthConnectionResponse {
+            account_name: None,
             id: Uuid::parse_str(id).expect("valid connection id"),
             provider_id: Uuid::parse_str("99999999-9999-4999-8999-999999999999")
                 .expect("valid provider id"),
