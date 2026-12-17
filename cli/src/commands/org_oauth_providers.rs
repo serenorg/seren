@@ -154,6 +154,7 @@ pub async fn create(
         userinfo_method: None,
         userinfo_id_path: None,
         userinfo_email_path: None,
+        userinfo_name_path: None,
         revocation_auth: None,
         slug: slug.to_string(),
         name: name.to_string(),
@@ -218,6 +219,7 @@ pub async fn update(
         Uuid::parse_str(provider_id).map_err(|e| anyhow::anyhow!("Invalid provider ID: {}", e))?;
 
     let request = UpdateOAuthProviderRequest {
+        userinfo_name_path: None,
         connection_api_base: None,
         default_access_token_ttl_seconds: None,
         userinfo_method: None,

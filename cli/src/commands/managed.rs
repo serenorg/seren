@@ -754,6 +754,7 @@ fn held_outcome_reason_label(details: &Value) -> String {
     {
         Some(seren::HeldReleaseReason::FirstRelease) => "first release".to_string(),
         Some(seren::HeldReleaseReason::AccessChange) => "access change".to_string(),
+        Some(seren::HeldReleaseReason::SourceProposal) => "source proposal".to_string(),
         Some(seren::HeldReleaseReason::Other(other)) => other,
         None => details
             .get("reason")
@@ -924,6 +925,7 @@ async fn managed_release_with_env(
     .await?;
 
     let request = seren::PublishManagedAgentTemplateReleaseRequest {
+        base_revision: None,
         capabilities: Vec::new(),
         deploy_defaults: release_settings.deploy_defaults,
         display_name: release_settings.display_name,
@@ -1010,6 +1012,7 @@ fn edit_release_source_request(
         branch,
         environment,
         templates,
+        ..Default::default()
     })
 }
 
@@ -1116,7 +1119,10 @@ fn guarded_purchase_rule_label(rule: &seren::GuardedPurchaseRule) -> String {
     };
     format!(
         "{} {}{} ({}{form_fields})",
-        rule.method, rule.host, rule.path_pattern, rule.checkout
+        rule.method,
+        rule.host,
+        rule.path_pattern,
+        rule.checkout.as_str()
     )
 }
 
@@ -1392,11 +1398,21 @@ fn describe_access_change(change: &seren::TemplateAccessChange) -> String {
             llm_connection_label(before.as_ref()),
             llm_connection_label(after.as_ref())
         ),
-        seren::TemplateAccessChange::BrowserChanged { before, after } => format!(
-            "Changed browser settings from {} to {}.",
-            browser_defaults_label(before),
-            browser_defaults_label(after)
-        ),
+        seren::TemplateAccessChange::BrowserChanged { before, after } => match (before, after) {
+            (None, Some(after)) => {
+                format!("Added browser settings: {}.", browser_defaults_label(after))
+            }
+            (Some(before), None) => format!(
+                "Removed browser settings (was {}).",
+                browser_defaults_label(before)
+            ),
+            (Some(before), Some(after)) => format!(
+                "Changed browser settings from {} to {}.",
+                browser_defaults_label(before),
+                browser_defaults_label(after)
+            ),
+            (None, None) => "Browser settings remain absent.".to_string(),
+        },
         seren::TemplateAccessChange::RuntimeClassChanged { before, after } => format!(
             "Changed runtime class from {} to {}.",
             runtime_class_label(*before),
@@ -1479,6 +1495,7 @@ fn held_release_reason_label(reason: &seren::HeldReleaseReason) -> String {
     match reason {
         seren::HeldReleaseReason::FirstRelease => "First release".to_string(),
         seren::HeldReleaseReason::AccessChange => "Access change".to_string(),
+        seren::HeldReleaseReason::SourceProposal => "Source proposal".to_string(),
         seren::HeldReleaseReason::Other(other) => other.clone(),
     }
 }
@@ -1507,6 +1524,9 @@ fn held_release_change_sentences(hold: &seren::HeldReleaseSummary) -> Vec<String
         }
         seren::HeldReleaseReason::AccessChange => {
             vec!["No itemized changes reported.".to_string()]
+        }
+        seren::HeldReleaseReason::SourceProposal => {
+            vec!["Release source proposed changes for Owner or Admin approval.".to_string()]
         }
         seren::HeldReleaseReason::Other(other) => {
             vec![format!("Held for review ({other}).")]
@@ -2426,7 +2446,11 @@ pub async fn execute(action: ManagedAction, ctx: &CommandContext) -> Result<()> 
             )),
         },
         ManagedAction::ManagedTemplates { organization_id } => {
-            respond!(client.list_organization_managed_agent_templates(&organization_id, None));
+            respond!(client.list_organization_managed_agent_templates(
+                &organization_id,
+                None,
+                None
+            ));
         }
         ManagedAction::ManagedTemplateProfile { action } => match action {
             TemplateProfileAction::Get {
@@ -2505,6 +2529,7 @@ pub async fn execute(action: ManagedAction, ctx: &CommandContext) -> Result<()> 
                     .await?;
                 let request = seren::CreateManagedAgentReleaseSourceRequest::SignedRun {
                     files_withheld_templates: vec![],
+                    proposes_only_templates: vec![],
                     first_release_approved_templates: vec![],
                     label,
                     ci_product: product.into(),
@@ -2524,6 +2549,7 @@ pub async fn execute(action: ManagedAction, ctx: &CommandContext) -> Result<()> 
                 ctx.require_user_session("Creating a release key").await?;
                 let request = seren::CreateManagedAgentReleaseSourceRequest::ReleaseKey {
                     files_withheld_templates: vec![],
+                    proposes_only_templates: vec![],
                     first_release_approved_templates: vec![],
                     label,
                     expires_in_days: days,
@@ -3089,7 +3115,7 @@ mod tests {
             Some("seren_test_key".into()),
             OutputFormat::Json,
         );
-        let template = json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "listed": false, "current_revision": 3, "review_state": "pending"});
+        let template = json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "owner_connection": "sign_in_only", "created_at": "2026-12-17T00:00:00Z", "listed": false, "current_revision": 3, "review_state": "pending"});
         let profile = json!({"capabilities": [], "skill_slugs": [], "example_tasks": [], "works_in": [], "pronouns": "they/them"});
         let prefix = format!("/organizations/{organization_id}/templates");
         for (verb, route, request, response) in [
@@ -3542,6 +3568,7 @@ mod tests {
             "label": "Main CI",
             "approved_by_user_id": approver_id,
             "files_withheld_templates": [],
+            "proposes_only_templates": [],
             "first_release_approved_templates": [],
             "ci_product": "github_actions",
             "issuer": "https://token.actions.githubusercontent.com",
@@ -3559,6 +3586,7 @@ mod tests {
             "label": "Fallback key",
             "approved_by_user_id": approver_id,
             "files_withheld_templates": [],
+            "proposes_only_templates": [],
             "first_release_approved_templates": [],
             "key_prefix": "serenrk_0123",
             "expires_at": expires_at,
@@ -4078,6 +4106,55 @@ mod tests {
         server.verify().await;
     }
 
+    #[test]
+    fn proposed_releases_describe_the_required_approval() {
+        let hold: seren::HeldReleaseSummary = serde_json::from_value(json!({
+            "id": Uuid::from_u128(91), "slug": "analyst", "reason": "source_proposal",
+            "changes_fingerprint": "a".repeat(64), "status": "pending", "source_label": "Main CI",
+            "created_at": "2026-12-17T00:00:00Z"
+        }))
+        .unwrap();
+        assert_eq!(held_release_reason_label(&hold.reason), "Source proposal");
+        assert_eq!(
+            held_outcome_reason_label(&json!({"reason": "source_proposal"})),
+            "source proposal"
+        );
+        assert_eq!(
+            held_release_change_sentences(&hold),
+            ["Release source proposed changes for Owner or Admin approval."]
+        );
+    }
+
+    #[test]
+    fn browser_change_descriptions_cover_added_removed_and_changed() {
+        let headed = json!({"display": "headed", "max_session_seconds": 600});
+        let headless = json!({"display": "headless", "max_session_seconds": 60});
+        for (before, after, expected) in [
+            (
+                json!(null),
+                headed.clone(),
+                "Added browser settings: headed, max session 600s.",
+            ),
+            (
+                headed.clone(),
+                json!(null),
+                "Removed browser settings (was headed, max session 600s).",
+            ),
+            (
+                headed,
+                headless,
+                "Changed browser settings from headed, max session 600s to headless, max session 60s.",
+            ),
+            (json!(null), json!(null), "Browser settings remain absent."),
+        ] {
+            let change: seren::TemplateAccessChange = serde_json::from_value(
+                json!({"change": "browser_changed", "before": before, "after": after}),
+            )
+            .unwrap();
+            assert_eq!(describe_access_change(&change), expected);
+        }
+    }
+
     #[tokio::test]
     async fn releasing_a_folder_ends_published_or_held() {
         use std::collections::HashMap;
@@ -4137,7 +4214,6 @@ mod tests {
             "cron_schedule": "0 9 * * *",
             "model_policy": "balanced",
             "max_runtime_seconds": 300,
-            "browser": {"display": "headless", "max_session_seconds": 60},
             "network_egress": [],
             "script_publisher_grants": []
         });

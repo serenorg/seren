@@ -18616,7 +18616,7 @@ API endpoint: {endpoint}",
         ensure_managed_agent_owner_credential(&extensions)?;
         let response = self
             .api_client(&extensions)?
-            .list_organization_managed_agent_templates(&params.organization_id, Some(true))
+            .list_organization_managed_agent_templates(&params.organization_id, None, Some(true))
             .into_mcp_result()
             .await?
             .into_inner();
@@ -20388,6 +20388,7 @@ API endpoint: {endpoint}",
         let api_client = self.api_client(&extensions)?;
         let request = seren::CreateManagedAgentReleaseSourceRequest::SignedRun {
             files_withheld_templates: vec![],
+            proposes_only_templates: vec![],
             first_release_approved_templates: vec![],
             label: params.label,
             ci_product: params.ci_product,
@@ -25741,6 +25742,7 @@ pub(crate) mod tests {
                 .cloned()
                 .collect();
             expected.insert("organization_id".into());
+            expected.insert("userinfo_name_path".into());
             if name == "update_org_oauth_provider" {
                 expected.extend(["provider_id".into(), "is_active".into()]);
             }
@@ -31144,6 +31146,7 @@ pub(crate) mod tests {
             "label": "Main CI",
             "approved_by_user_id": approver_id,
             "files_withheld_templates": [],
+            "proposes_only_templates": [],
             "first_release_approved_templates": [],
             "ci_product": "github_actions",
             "issuer": "https://token.actions.githubusercontent.com",
@@ -31635,11 +31638,29 @@ pub(crate) mod tests {
                 }
             }]
         });
+        let browser_changes = serde_json::json!([
+            {"change": "browser_changed", "before": null, "after": {"display": "headed", "max_session_seconds": 600}},
+            {"change": "browser_changed", "before": {"display": "headed", "max_session_seconds": 600}, "after": null},
+            {"change": "browser_changed", "after": {"display": "headed", "max_session_seconds": 600}},
+            {"change": "browser_changed", "before": {"display": "headed", "max_session_seconds": 600}}
+        ]);
+        let mut expected_browser_changes = browser_changes.clone();
+        for change in expected_browser_changes.as_array_mut().unwrap() {
+            for side in ["before", "after"] {
+                if change[side].is_null() {
+                    change.as_object_mut().unwrap().remove(side);
+                }
+            }
+        }
+        let mut access_changes = vec![store_change.clone()];
+        access_changes.extend(browser_changes.as_array().unwrap().iter().cloned());
         let unknown_change = serde_json::json!({
             "change": "future_vault_rule_changed",
             "before": ["old"],
             "after": ["new"]
         });
+
+        access_changes.insert(1, unknown_change.clone());
 
         Mock::given(method("GET"))
             .and(path(format!(
@@ -31652,7 +31673,7 @@ pub(crate) mod tests {
                     "reason": "access_change",
                     "comparison": {
                         "kind": "access",
-                        "access_changes": [store_change.clone(), unknown_change.clone()],
+                        "access_changes": access_changes.clone(),
                         "content_changes": { "added": [], "changed": [], "removed": [] }
                     },
                     "changes_fingerprint": fingerprint,
@@ -31682,7 +31703,7 @@ pub(crate) mod tests {
                     "listed": true,
                     "review_state": "approved",
                     "providers": ["google"],
-                    "access_changes": [store_change.clone(), unknown_change.clone()]
+                    "access_changes": access_changes.clone()
                 }
             })))
             .expect(1)
@@ -31740,7 +31761,11 @@ pub(crate) mod tests {
         let changes = listed["data"][0]["comparison"]["access_changes"]
             .as_array()
             .unwrap();
-        assert_eq!(changes.len(), 2);
+        assert_eq!(changes.len(), 6);
+        assert_eq!(
+            &changes[2..],
+            expected_browser_changes.as_array().unwrap().as_slice()
+        );
         assert_eq!(changes[0]["change"], "store_password_rules_changed");
         assert_eq!(changes[0]["after"][0]["alias"], "ringana_login");
         assert_eq!(changes[1], unknown_change);
@@ -31762,6 +31787,10 @@ pub(crate) mod tests {
         assert_eq!(approved["data"]["revision"], 11);
         assert_eq!(approved["data"]["review_state"], "approved");
         assert_eq!(approved["data"]["access_changes"][1], unknown_change);
+        assert_eq!(
+            &approved["data"]["access_changes"].as_array().unwrap()[2..],
+            expected_browser_changes.as_array().unwrap().as_slice()
+        );
 
         let partial = template_catalog_result_json(
             server
@@ -31878,160 +31907,179 @@ pub(crate) mod tests {
         use wiremock::matchers::{body_json, header, method, path};
         use wiremock::{Mock, MockServer, ResponseTemplate};
 
-        let upstream = MockServer::start().await;
-        let organization_id = Uuid::new_v4();
-        let user_id = Uuid::new_v4();
-        let request = serde_json::json!({
-            "display_name": "Release test",
-            "source_bundle_id": Uuid::new_v4(),
-            "source_commit_sha": "a".repeat(40),
-            "deploy_defaults": {
-                "mode": "cron",
-                "cron_schedule": "0 9 * * *",
-                "model_policy": "balanced",
-                "max_runtime_seconds": 300,
-                "browser": {"display": "headless", "max_session_seconds": 60},
-                "network_egress": [],
-                "script_publisher_grants": [],
-                "guardrails": [{"name": "report-format", "target": "output",
-                    "validator": {"kind": "regex", "pattern": "^Report:"}, "on_fail": "block"}]
+        for browser in [
+            None,
+            Some(serde_json::json!(null)),
+            Some(serde_json::json!({"display": "headless", "max_session_seconds": 60})),
+        ] {
+            let upstream = MockServer::start().await;
+            let organization_id = Uuid::new_v4();
+            let user_id = Uuid::new_v4();
+            let mut request = serde_json::json!({
+                "display_name": "Release test",
+                "source_bundle_id": Uuid::new_v4(),
+                "source_commit_sha": "a".repeat(40),
+                "deploy_defaults": {
+                    "mode": "cron",
+                    "cron_schedule": "0 9 * * *",
+                    "model_policy": "balanced",
+                    "max_runtime_seconds": 300,
+                    "browser": {"display": "headless", "max_session_seconds": 60},
+                    "network_egress": [],
+                    "script_publisher_grants": [],
+                    "guardrails": [{"name": "report-format", "target": "output",
+                        "validator": {"kind": "regex", "pattern": "^Report:"}, "on_fail": "block"}]
+                }
+            });
+            request["deploy_defaults"]
+                .as_object_mut()
+                .unwrap()
+                .remove("browser");
+            if let Some(browser) = browser {
+                request["deploy_defaults"]["browser"] = browser;
             }
-        });
-        let mut expected_request = request.clone();
-        expected_request["listed"] = serde_json::json!(true);
-        let api_response = serde_json::json!({
-            "data": {
-                "slug": "release-test",
-                "revision": 7,
-                "created": false,
-                "revision_added": true,
-                "active": true,
-                "listed": true,
-                "review_state": "approved",
-                "providers": ["google"]
+            let mut expected_request = request.clone();
+            if expected_request["deploy_defaults"]["browser"].is_null() {
+                expected_request["deploy_defaults"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("browser");
             }
-        });
+            expected_request["listed"] = serde_json::json!(true);
+            let api_response = serde_json::json!({
+                "data": {
+                    "slug": "release-test",
+                    "revision": 7,
+                    "created": false,
+                    "revision_added": true,
+                    "active": true,
+                    "listed": true,
+                    "review_state": "approved",
+                    "providers": ["google"]
+                }
+            });
 
-        Mock::given(method("POST"))
-            .and(path(format!(
-                "/organizations/{organization_id}/templates/release-test/releases"
-            )))
-            .and(header("Authorization", "Bearer session-access-token"))
-            .and(body_json(expected_request.clone()))
-            .respond_with(ResponseTemplate::new(200).set_body_json(api_response))
-            .expect(1)
-            .mount(&upstream)
-            .await;
+            Mock::given(method("POST"))
+                .and(path(format!(
+                    "/organizations/{organization_id}/templates/release-test/releases"
+                )))
+                .and(header("Authorization", "Bearer session-access-token"))
+                .and(body_json(expected_request.clone()))
+                .respond_with(ResponseTemplate::new(200).set_body_json(api_response))
+                .expect(1)
+                .mount(&upstream)
+                .await;
 
-        Mock::given(method("POST"))
-            .and(path(format!(
-                "/organizations/{organization_id}/templates/release-refused/releases"
-            )))
-            .and(header("Authorization", "Bearer session-access-token"))
-            .and(body_json(expected_request))
-            .respond_with(ResponseTemplate::new(403).set_body_json(serde_json::json!({
-                "error": "managed_agent_template_publish_forbidden",
-                "message": "Only an Owner or Admin of the publishing organization may release"
-            })))
-            .expect(1)
-            .mount(&upstream)
-            .await;
+            Mock::given(method("POST"))
+                .and(path(format!(
+                    "/organizations/{organization_id}/templates/release-refused/releases"
+                )))
+                .and(header("Authorization", "Bearer session-access-token"))
+                .and(body_json(expected_request))
+                .respond_with(ResponseTemplate::new(403).set_body_json(serde_json::json!({
+                    "error": "managed_agent_template_publish_forbidden",
+                    "message": "Only an Owner or Admin of the publishing organization may release"
+                })))
+                .expect(1)
+                .mount(&upstream)
+                .await;
 
-        let server = SerenMcpServer::new_oauth(&upstream.uri()).unwrap();
-        let params_for = |slug: &str| -> PublishSerenAgentTemplateReleaseParams {
-            serde_json::from_value(serde_json::json!({
-                "organization_id": organization_id,
-                "slug": slug,
-                "request": request,
-            }))
-            .unwrap()
-        };
-        let user_session = || {
-            extensions_with_headers_and_auth_context(
-                &[("authorization", "Bearer session-access-token")],
-                crate::SerenRequestAuthContext {
-                    user_id,
-                    email: None,
-                    credential: crate::SerenRequestCredential::UserSession,
-                },
-            )
-        };
-        let agent_key = || {
-            extensions_with_headers_and_auth_context(
-                &[("authorization", "Bearer agent-key")],
-                crate::SerenRequestAuthContext {
-                    user_id,
-                    email: None,
-                    credential: crate::SerenRequestCredential::AgentApiKey {
-                        api_key_id: Some(Uuid::new_v4()),
-                        agent_identity_id: Some(Uuid::new_v4()),
+            let server = SerenMcpServer::new_oauth(&upstream.uri()).unwrap();
+            let params_for = |slug: &str| -> PublishSerenAgentTemplateReleaseParams {
+                serde_json::from_value(serde_json::json!({
+                    "organization_id": organization_id,
+                    "slug": slug,
+                    "request": request,
+                }))
+                .unwrap()
+            };
+            let user_session = || {
+                extensions_with_headers_and_auth_context(
+                    &[("authorization", "Bearer session-access-token")],
+                    crate::SerenRequestAuthContext {
+                        user_id,
+                        email: None,
+                        credential: crate::SerenRequestCredential::UserSession,
                     },
-                },
-            )
-        };
+                )
+            };
+            let agent_key = || {
+                extensions_with_headers_and_auth_context(
+                    &[("authorization", "Bearer agent-key")],
+                    crate::SerenRequestAuthContext {
+                        user_id,
+                        email: None,
+                        credential: crate::SerenRequestCredential::AgentApiKey {
+                            api_key_id: Some(Uuid::new_v4()),
+                            agent_identity_id: Some(Uuid::new_v4()),
+                        },
+                    },
+                )
+            };
 
-        // Hosted user session sends the release request and returns the API's answer.
-        let result = server
-            .publish_seren_agent_template_release(
-                Parameters(params_for("release-test")),
-                user_session(),
-            )
-            .await
-            .unwrap();
-        assert!(!result.is_error.unwrap_or(false));
-        let decoded = template_catalog_result_json(result);
-        assert_eq!(decoded["data"]["slug"], "release-test");
-        assert_eq!(decoded["data"]["revision"], 7);
+            // Hosted user session sends the release request and returns the API's answer.
+            let result = server
+                .publish_seren_agent_template_release(
+                    Parameters(params_for("release-test")),
+                    user_session(),
+                )
+                .await
+                .unwrap();
+            assert!(!result.is_error.unwrap_or(false));
+            let decoded = template_catalog_result_json(result);
+            assert_eq!(decoded["data"]["slug"], "release-test");
+            assert_eq!(decoded["data"]["revision"], 7);
 
-        // API refusals reach the caller unchanged.
-        let refusal = server
-            .publish_seren_agent_template_release(
-                Parameters(params_for("release-refused")),
-                user_session(),
-            )
-            .await
-            .expect_err("API refusal must pass through unchanged");
-        assert!(
-            refusal
-                .message
-                .contains("Only an Owner or Admin of the publishing organization may release"),
-            "{refusal:?}"
-        );
+            // API refusals reach the caller unchanged.
+            let refusal = server
+                .publish_seren_agent_template_release(
+                    Parameters(params_for("release-refused")),
+                    user_session(),
+                )
+                .await
+                .expect_err("API refusal must pass through unchanged");
+            assert!(
+                refusal
+                    .message
+                    .contains("Only an Owner or Admin of the publishing organization may release"),
+                "{refusal:?}"
+            );
 
-        // An agent key is refused before any request is sent.
-        let agent_error = server
-            .publish_seren_agent_template_release(
-                Parameters(params_for("release-test")),
-                agent_key(),
-            )
-            .await
-            .expect_err("agent key must be refused before calling the API");
-        assert!(
-            agent_error
-                .message
-                .contains("owner's session or user API key"),
-            "{agent_error:?}"
-        );
+            // An agent key is refused before any request is sent.
+            let agent_error = server
+                .publish_seren_agent_template_release(
+                    Parameters(params_for("release-test")),
+                    agent_key(),
+                )
+                .await
+                .expect_err("agent key must be refused before calling the API");
+            assert!(
+                agent_error
+                    .message
+                    .contains("owner's session or user API key"),
+                "{agent_error:?}"
+            );
 
-        // An organization work context is also refused before any request is sent.
-        let mut session_with_work_context = user_session();
-        session_with_work_context.insert(RuntimeWorkContextToken("work-context".into()));
-        let work_context_error = server
-            .publish_seren_agent_template_release(
-                Parameters(params_for("release-test")),
-                session_with_work_context,
-            )
-            .await
-            .expect_err("organization work context must be refused before calling the API");
-        assert!(
-            work_context_error
-                .message
-                .contains("organization work context"),
-            "{work_context_error:?}"
-        );
+            // An organization work context is also refused before any request is sent.
+            let mut session_with_work_context = user_session();
+            session_with_work_context.insert(RuntimeWorkContextToken("work-context".into()));
+            let work_context_error = server
+                .publish_seren_agent_template_release(
+                    Parameters(params_for("release-test")),
+                    session_with_work_context,
+                )
+                .await
+                .expect_err("organization work context must be refused before calling the API");
+            assert!(
+                work_context_error
+                    .message
+                    .contains("organization work context"),
+                "{work_context_error:?}"
+            );
 
-        upstream.verify().await;
-        assert_eq!(upstream.received_requests().await.unwrap().len(), 2);
+            upstream.verify().await;
+            assert_eq!(upstream.received_requests().await.unwrap().len(), 2);
+        }
     }
 
     #[test]
@@ -32171,7 +32219,7 @@ pub(crate) mod tests {
             .await;
         let listing = serde_json::json!({"data": [{
             "slug": "example", "display_name": "Example", "active": false,
-            "catalog_listed": false, "draft": true, "files_withheld": false,
+            "catalog_listed": false, "draft": true, "files_withheld": false, "owner_connection": "sign_in_only", "created_at": "2026-12-17T00:00:00Z",
             "listed": false, "current_revision": 0, "review_state": "pending"
         }]});
         Mock::given(method("GET"))
@@ -32236,55 +32284,74 @@ pub(crate) mod tests {
     async fn check_seren_agent_template_bundle_sends_snapshot_request() {
         use wiremock::matchers::{body_json, header, method, path};
         use wiremock::{Mock, MockServer, ResponseTemplate};
-        let proxy = MockServer::start().await;
-        let id = Uuid::from_u128(42);
-        let request = serde_json::json!({"source_bundle_id": Uuid::from_u128(43), "deploy_defaults": {
-            "mode": "job", "model_policy": "balanced", "max_runtime_seconds": 300,
-            "browser": {"display": "headless", "max_session_seconds": 60},
-            "network_egress": [], "script_publisher_grants": []
-        }});
-        let params = || -> CheckSerenAgentTemplateBundleParams {
-            serde_json::from_value(
+        for browser in [
+            None,
+            Some(serde_json::json!(null)),
+            Some(serde_json::json!({"display": "headless", "max_session_seconds": 60})),
+        ] {
+            let proxy = MockServer::start().await;
+            let id = Uuid::from_u128(42);
+            let mut request = serde_json::json!({"source_bundle_id": Uuid::from_u128(43), "deploy_defaults": {
+                "mode": "job", "model_policy": "balanced", "max_runtime_seconds": 300,
+                "browser": {"display": "headless", "max_session_seconds": 60},
+                "network_egress": [], "script_publisher_grants": []
+            }});
+            request["deploy_defaults"]
+                .as_object_mut()
+                .unwrap()
+                .remove("browser");
+            if let Some(browser) = browser {
+                request["deploy_defaults"]["browser"] = browser;
+            }
+            let params = || -> CheckSerenAgentTemplateBundleParams {
+                serde_json::from_value(
                 serde_json::json!({"organization_id": id, "slug": "example", "request": request}),
             )
             .unwrap()
-        };
-        let expected_request = request.clone();
-        let response = serde_json::json!({"data": {"ready": false, "findings": [{"code": "skill_missing", "message": "Missing root SKILL.md"}], "missing_publishers": [{"slug": "example-publisher", "named_in": ["publishers"]}], "refused_grants": []}});
-        Mock::given(method("POST"))
-            .and(path(format!("/organizations/{id}/bundle-checks")))
-            .and(header("authorization", "Bearer owner-key"))
-            .and(body_json(expected_request))
-            .respond_with(ResponseTemplate::new(200).set_body_json(response.clone()))
-            .expect(1)
-            .mount(&proxy)
-            .await;
-        let server = SerenMcpServer::new("owner-key", &proxy.uri()).unwrap();
-        assert!(
-            server
+            };
+            let mut expected_request = request.clone();
+            if expected_request["deploy_defaults"]["browser"].is_null() {
+                expected_request["deploy_defaults"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("browser");
+            }
+            let response = serde_json::json!({"data": {"ready": false, "findings": [{"code": "skill_missing", "message": "Missing root SKILL.md"}], "missing_publishers": [{"slug": "example-publisher", "named_in": ["publishers"]}], "refused_grants": []}});
+            Mock::given(method("POST"))
+                .and(path(format!("/organizations/{id}/bundle-checks")))
+                .and(header("authorization", "Bearer owner-key"))
+                .and(body_json(expected_request))
+                .respond_with(ResponseTemplate::new(200).set_body_json(response.clone()))
+                .expect(1)
+                .mount(&proxy)
+                .await;
+            let server = SerenMcpServer::new("owner-key", &proxy.uri()).unwrap();
+            assert!(
+                server
+                    .check_seren_agent_template_bundle(
+                        Parameters(params()),
+                        extensions_with_auth_context(crate::SerenRequestAuthContext {
+                            user_id: id,
+                            email: None,
+                            credential: crate::SerenRequestCredential::AgentApiKey {
+                                api_key_id: None,
+                                agent_identity_id: Some(id)
+                            },
+                        })
+                    )
+                    .await
+                    .is_err()
+            );
+            let result = server
                 .check_seren_agent_template_bundle(
                     Parameters(params()),
-                    extensions_with_auth_context(crate::SerenRequestAuthContext {
-                        user_id: id,
-                        email: None,
-                        credential: crate::SerenRequestCredential::AgentApiKey {
-                            api_key_id: None,
-                            agent_identity_id: Some(id)
-                        },
-                    })
+                    extensions_with_headers(&[("x-read-only", "true")]),
                 )
                 .await
-                .is_err()
-        );
-        let result = server
-            .check_seren_agent_template_bundle(
-                Parameters(params()),
-                extensions_with_headers(&[("x-read-only", "true")]),
-            )
-            .await
-            .unwrap();
-        assert_eq!(template_catalog_result_json(result), response);
-        proxy.verify().await;
+                .unwrap();
+            assert_eq!(template_catalog_result_json(result), response);
+            proxy.verify().await;
+        }
     }
 
     #[tokio::test]
@@ -32450,7 +32517,6 @@ pub(crate) mod tests {
             "assets": [{"path": "scripts/example.py", "content_base64": "cHJpbnQoJ2hlbGxvJykK"}]
         }, "deploy_defaults": {
             "mode": "job", "model_policy": "balanced", "max_runtime_seconds": 300,
-            "browser": {"display": "headless", "max_session_seconds": 60},
             "network_egress": [], "script_publisher_grants": [],
             "guardrails": [{"name": "report-format", "target": "output",
                 "validator": {"kind": "regex", "pattern": "^Report:"}, "on_fail": "block"}]
@@ -32530,7 +32596,6 @@ pub(crate) mod tests {
             "assets": [{"path": "scripts/example.py", "content_base64": "cHJpbnQoJ2hlbGxvJykK"}]
         }, "deploy_defaults": {
             "mode": "job", "model_policy": "balanced", "max_runtime_seconds": 300,
-            "browser": {"display": "headless", "max_session_seconds": 60},
             "network_egress": [], "script_publisher_grants": [],
             "guardrails": [{"name": "report-format", "target": "output",
                 "validator": {"kind": "regex", "pattern": "^Report:"}, "on_fail": "block"}]
@@ -33800,8 +33865,8 @@ pub(crate) mod tests {
         let proxy = MockServer::start().await;
         let id = Uuid::from_u128(42);
         let prefix = format!("/organizations/{id}/templates");
-        let rejected = serde_json::json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "listed": false, "current_revision": 3, "review_state": "rejected", "review_reason": "Update the description"});
-        let pending = serde_json::json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "listed": false, "current_revision": 3, "review_state": "pending"});
+        let rejected = serde_json::json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "owner_connection": "sign_in_only", "created_at": "2026-12-17T00:00:00Z", "listed": false, "current_revision": 3, "review_state": "rejected", "review_reason": "Update the description"});
+        let pending = serde_json::json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "owner_connection": "sign_in_only", "created_at": "2026-12-17T00:00:00Z", "listed": false, "current_revision": 3, "review_state": "pending"});
         let profile = serde_json::json!({"skill_slugs": [], "capabilities": [], "example_tasks": [], "works_in": ["google-drive"], "standing_reminder": null, "pronouns": "she/her"});
         let organization = serde_json::json!({"id": id, "name": "Example", "slug": "example", "created_by": id, "is_personal": false, "public_handle": "example-store", "created_at": "2026-10-25T00:00:00Z", "updated_at": "2026-10-25T00:00:00Z"});
         for (verb, route, request, response) in [
@@ -33955,8 +34020,7 @@ pub(crate) mod tests {
                     "cron_schedule": "0 9 * * *",
                     "model_policy": "balanced",
                     "max_runtime_seconds": 300,
-                    "browser": {"display": "headless", "max_session_seconds": 60},
-                    "network_egress": [],
+                            "network_egress": [],
                     "script_publisher_grants": []
                 },
                 "omitted_tools": [
@@ -34446,6 +34510,35 @@ pub(crate) mod tests {
         assert_eq!(reminder["type"], serde_json::json!(["string", "null"]));
         assert_eq!(reminder["minLength"], 1);
         assert_eq!(reminder["maxLength"], 300);
+    }
+
+    #[test]
+    fn browser_free_release_tool_schemas_keep_other_required_fields() {
+        let server = SerenMcpServer::new("test-key", "http://localhost").unwrap();
+        for name in [
+            "check_seren_agent_template_bundle",
+            "publish_seren_agent_template_release",
+        ] {
+            let tools = server.tool_router.list_all();
+            let tool = tools.iter().find(|tool| tool.name == name).unwrap();
+            let schema = Value::Object((*tool.input_schema).clone());
+            let defaults = &schema["$defs"]["ManagedAgentTemplateDeployDefaults"];
+            let required = defaults["required"].as_array().unwrap();
+            assert!(!required.contains(&serde_json::json!("browser")), "{name}");
+            for field in [
+                "mode",
+                "model_policy",
+                "max_runtime_seconds",
+                "network_egress",
+                "script_publisher_grants",
+            ] {
+                assert!(
+                    required.contains(&serde_json::json!(field)),
+                    "{name}: {field}"
+                );
+            }
+            assert_eq!(defaults["additionalProperties"], false);
+        }
     }
 
     #[test]

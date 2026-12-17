@@ -275,6 +275,390 @@
         ]
       }
     },
+    "/deployments/{deployment_id}/campaign-report": {
+      "get": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Read campaign results for this managed agent with its current deployment runtime key.\nThe required audience selects the Employer's private report or a merchant summary without\nEmployer spending, pending cost payments or runs. Merchant summaries require current store\nacceptance. An unbound managed agent returns an empty page. Dates follow the same past,\nat-most-31-day interval as other campaign reports; the page has no continuation cursor.\nGrant scripts the seren_agent_read_campaign_report read operation to request this report.\nReads have no billing or delivery effects. Retry a busy response shortly.",
+        "operationId": "seren_agent_read_campaign_report",
+        "parameters": [
+          {
+            "name": "deployment_id",
+            "in": "path",
+            "description": "Managed agent deployment",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "description": "Inclusive RFC 3339 instant.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "description": "Exclusive RFC 3339 instant, no later than the current time.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "audience",
+            "in": "query",
+            "description": "Employer includes private costs; merchant omits them and requires current store acceptance.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Audience for a managed agent's own campaign report.",
+              "enum": [
+                "employer",
+                "merchant"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_CampaignReportPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid report interval or audience"
+          },
+          "401": {
+            "description": "Runtime credential required"
+          },
+          "403": {
+            "description": "Runtime or merchant authority required"
+          },
+          "404": {
+            "description": "Managed agent unavailable"
+          },
+          "408": {
+            "description": "Report deadline exceeded"
+          },
+          "429": {
+            "description": "Reports busy; retry shortly"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/deployments/{deployment_id}/outreach-deliveries": {
+      "post": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Send one previously composed offer on its verified shared line. Submit the unchanged message returned by link preparation and the current execution's accepted dispatch in X-Seren-Run-Dispatch. The exact composition identifies the attempt. Repeating it returns the recorded delivery identifier or a pending confirmation without resending; receipt recovery does not require an active execution. The recipient and conversation cannot be chosen here.",
+        "operationId": "seren_agent_deliver_managed_agent_outreach_offer",
+        "parameters": [
+          {
+            "name": "deployment_id",
+            "in": "path",
+            "description": "Managed agent deployment",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Seren-Run-Dispatch",
+            "in": "header",
+            "description": "Accepted execution dispatch; required for a new send",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PermissionMessage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmed delivery identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_String"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A current runtime key, verified recipient and approved offer are required"
+          },
+          "409": {
+            "description": "The delivery is awaiting confirmation or was declined"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/deployments/{deployment_id}/outreach-links": {
+      "post": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Prepare a global stop link for the exact recipient before composing an outreach message. Include the returned URL in the message submitted for approval; this operation grants no permission to send. Repeating the same Idempotency-Key and recipient returns the same link. A recipient's current preference is rechecked at dispatch. This does not link an address to a person or another channel. Supply a targeting reference and reviewed publisher for a permission question or a consented offer. Use the approved channel name for a verified shared line. Submit the exact returned message through the selected connection. Offers require separate affirmative permission from the recipient for this store.",
+        "operationId": "seren_agent_prepare_managed_agent_outreach_link",
+        "parameters": [
+          {
+            "name": "deployment_id",
+            "in": "path",
+            "description": "Managed agent deployment",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Unique composition request",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutreachLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Recipient-bound outreach link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_OutreachLink"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A current deployment runtime credential is required"
+          },
+          "409": {
+            "description": "The request key was used for another recipient or has expired"
+          },
+          "429": {
+            "description": "Link preparation limit reached"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/deployments/{deployment_id}/outreach-replies/{reply_reference}": {
+      "get": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Read opaque outcomes for replies to a prepared outreach message. Only an authenticated reply whose sender and original delivered permission question match can grant permission for the store. An exact YES to that question grants consent; a YES to an offer and other text are feedback. NO declines, STOP or UNSUBSCRIBE stops global outreach, and REVOKE withdraws the private relationship. Recipients whose account or organization cannot be selected unambiguously use signed-in consent. Each page contains at most 100 outcomes; use next_after to continue.",
+        "operationId": "seren_agent_list_managed_agent_outreach_replies",
+        "parameters": [
+          {
+            "name": "deployment_id",
+            "in": "path",
+            "description": "Managed agent deployment",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reply_reference",
+            "in": "path",
+            "description": "Opaque reference returned with the prepared message",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Permission reply outcomes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_OutreachReplyPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cursor"
+          },
+          "403": {
+            "description": "A current deployment runtime credential and its composition are required"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/deployments/{deployment_id}/prospect-roster": {
+      "get": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Read the shared prospect roster before further contact acquisition. Reservations grant no merchant authority or permission to send; use outreach-links for current suppression status.",
+        "operationId": "seren_agent_read_prospect_roster",
+        "parameters": [
+          {
+            "name": "deployment_id",
+            "in": "path",
+            "description": "Managed agent deployment",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ProspectRoster"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Prospect roster unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Reserve one person in the shared three-person roster. Reusing the person identity and email returns the original reservation and provenance, including after a lost response. A conflicting identity or a fourth person is refused. Normalize person identities across sources before reserving; this operation does not establish identity, consent or merchant authority.",
+        "operationId": "seren_agent_reserve_prospect",
+        "parameters": [
+          {
+            "name": "deployment_id",
+            "in": "path",
+            "description": "Managed agent deployment",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReserveProspectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ProspectRoster"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Prospect roster unavailable"
+          },
+          "409": {
+            "description": "Roster full or conflicting identity"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/deployments/{id}": {
       "delete": {
         "tags": [
@@ -4207,7 +4591,7 @@
         "tags": [
           "seren-agent"
         ],
-        "summary": "Start or resume linking the owner's WhatsApp or Signal account. Linking an\nalready connected account starts a fresh link. For the deployment owner only.",
+        "summary": "Start or resume linking the owner's WhatsApp or Signal account. Linking an\nalready connected account starts a fresh link. For the deployment owner only.\nSelf-chat is the default. Set the audience to participants when linking\nWhatsApp for verified private conversations. A pending link keeps its audience.",
         "operationId": "seren_agent_create_managed_agent_channel_link",
         "parameters": [
           {
@@ -4229,6 +4613,15 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateChannelLinkRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "Link ready for pairing; a retry resumes a pending link.",
@@ -4239,6 +4632,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid or unsupported link audience"
           },
           "401": {
             "description": "Authentication required"
@@ -5931,7 +6327,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DataResponse_Vec_ManagedAgentPublisherGrant"
+                  "$ref": "#/components/schemas/DataResponse_Vec_ManagedAgentPublisherGrantAccess"
                 }
               }
             }
@@ -6003,7 +6399,7 @@
             "description": "Resource not found"
           },
           "409": {
-            "description": "Conflicting update, account connection required, or publisher_provided_by_template when the publisher is already provided by the managed agent's template. A sign-in grant may still serve a template publisher whose template operations have no fixed connection; the consent setup lists the template's declared writes on that publisher."
+            "description": "Conflicting update, account connection required, or publisher_provided_by_template when the publisher is already provided by the managed agent's template. A hirer's reviewed API key or sign-in may serve unconnected release operations when the release supplies no credential. Setup lists the release's writes and whether each asks for approval."
           }
         },
         "security": [
@@ -6225,8 +6621,8 @@
         "tags": [
           "seren-agent"
         ],
-        "summary": "Read the live window that waits for the owner of a hired managed agent.",
-        "description": "Returns the live window the managed agent opened and its owner may watch now: its `reason` (`challenge` or `third_party_sign_in` to sign in, `owner_submit` to check and submit a form the managed agent filled in, `payment_approval` to approve a payment on the owner's bank's page) and a plain-text `message` for the owner. The window closes at `expires_at`, at most ten minutes after it opened. Only the owner's session or user API key is accepted.",
+        "summary": "Read the live window waiting for the caller.",
+        "description": "Returns the live window's plain-text `message` and `reason`. Use `challenge` or `third_party_sign_in` to sign in, `owner_submit` to check and submit a form, and `payment_approval` to approve a payment with the bank. The window closes at `expires_at`, at most ten minutes after it opened. The owner's window takes precedence and accepts the owner's session or user API key. A Shopper can access their own window only with a direct user session in the matching organization.",
         "operationId": "seren_agent_get_active_managed_agent_browser_handoff",
         "parameters": [
           {
@@ -6255,10 +6651,10 @@
             "description": "Authentication required"
           },
           "403": {
-            "description": "The credential is not the owner's session or user API key"
+            "description": "The credential cannot access this window"
           },
           "404": {
-            "description": "Deployment not found, including another user's, or `handoff_not_found` when no sign-in window waits"
+            "description": "Deployment unavailable or `handoff_not_found` when no window waits for the caller"
           }
         },
         "security": [
@@ -6344,7 +6740,7 @@
           "seren-agent"
         ],
         "summary": "Issue a ticket for the viewer connection of a live sign-in window.",
-        "description": "Returns a ticket that opens the viewer WebSocket at `handoffs/{handoff_id}/viewer` once, within 60 seconds. The viewer offers the subprotocol `seren-browser-handoff` and a second entry, `seren-browser-handoff-ticket.` followed by the ticket. Only the owner's session or user API key is accepted.",
+        "description": "Returns a ticket that opens the viewer WebSocket at `handoffs/{handoff_id}/viewer` once, within 60 seconds. The viewer offers the subprotocol `seren-browser-handoff` and a second entry, `seren-browser-handoff-ticket.` followed by the ticket. An owner can request a ticket for their window with a session or user API key. A Shopper must use a direct user session in the matching organization for their own window.",
         "operationId": "seren_agent_create_managed_agent_browser_handoff_ticket",
         "parameters": [
           {
@@ -6383,10 +6779,10 @@
             "description": "Authentication required"
           },
           "403": {
-            "description": "The credential is not the owner's session or user API key"
+            "description": "The credential cannot access this window"
           },
           "404": {
-            "description": "Deployment not found, including another user's, or `handoff_not_found` when the window does not wait for its owner"
+            "description": "Deployment unavailable or `handoff_not_found` when the window does not wait for the caller"
           }
         },
         "security": [
@@ -7764,6 +8160,56 @@
         ]
       }
     },
+    "/deployments/{id}/participant-context": {
+      "get": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Read the verified shopper email for the active private run. Do not cache the response.",
+        "operationId": "seren_agent_get_participant_context",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Seren-Run-Dispatch",
+            "in": "header",
+            "description": "Accepted dispatch for the current shopper turn",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ManagedAgentParticipantRuntimeContext"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A current authenticated shopper run is required"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/deployments/{id}/pin": {
       "put": {
         "tags": [
@@ -8380,6 +8826,63 @@
           },
           "404": {
             "description": "Confirmation not found"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/deployments/{id}/publisher-readiness": {
+      "post": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Current publisher binding and exact script-read readiness for this deployment's runtime.",
+        "operationId": "seren_agent_publisher_readiness",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManagedAgentPublisherReadinessQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Current nonsecret readiness. Missing access is ordinary state. This snapshot grants no authority and must not be cached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ManagedAgentPublisherReadiness"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid readiness query"
+          },
+          "403": {
+            "description": "The caller is not this deployment's runtime"
+          },
+          "404": {
+            "description": "Deployment not found"
           }
         },
         "security": [
@@ -13160,7 +13663,7 @@
             }
           },
           "400": {
-            "description": "Invalid request, the template cannot be hired with the selected provider (`managed_agent_template_provider_unsupported`), a `mail_and_files` or `directory_read` template was hired without `provider` or `oauth_connection_id`, a `sign_in_only` template was hired with one (`connection_not_accepted`), `sponsor` was sent together with `hire_name` (`managed_agent_sponsor_hire_name_not_accepted`), `entry_point` was sent without `sponsor` (`managed_agent_sponsor_entry_point_requires_sponsor`), or the template release cannot be hired through a company's link (`managed_agent_sponsor_links_not_accepted`)",
+            "description": "Invalid request, the template cannot be hired with the selected provider (`managed_agent_template_provider_unsupported`), a required `oauth_connection_id` is missing (`hire_connection_required`), a supplied connection has no `provider` (`hire_provider_required`), a `sign_in_only` template was hired with one (`connection_not_accepted`), `sponsor` was sent together with `hire_name` (`managed_agent_sponsor_hire_name_not_accepted`), `entry_point` was sent without `sponsor` (`managed_agent_sponsor_entry_point_requires_sponsor`), or the template release cannot be hired through a company's link (`managed_agent_sponsor_links_not_accepted`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -14337,7 +14840,7 @@
             "properties": {
               "allow_writes": {
                 "type": "boolean",
-                "description": "Also grant the publisher's write operations, such as calls that spend the owner's\nbalance with the publisher. Each call asks the owner first. Defaults to reads only."
+                "description": "Also grant the publisher's write operations, such as calls that spend the owner's\nbalance with the publisher. Each additional call asks the owner first. Release-declared\nwrites retain the release's approval policy; other writes default to disabled."
               },
               "kind": {
                 "type": "string",
@@ -17070,6 +17573,19 @@
           "reason_code"
         ],
         "properties": {
+          "chrome_error_code": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "chrome_error_message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "command": {
             "oneOf": [
               {
@@ -17134,8 +17650,13 @@
           "type_code",
           "keep_sign_in",
           "sign_in",
+          "continue_sign_in",
+          "request_password_reset",
+          "continue_password_reset",
           "register",
           "new_password",
+          "continue_new_password",
+          "registration_readiness",
           "begin_registration",
           "fill_registration_field",
           "set_up_one_time_code",
@@ -17191,6 +17712,7 @@
           "browser_account_refused",
           "browser_state_unavailable",
           "browser_command_failed",
+          "browser_storage_initialization_failed",
           "browser_context_creation_failed",
           "browser_state_copy_failed",
           "browser_landing_http_error",
@@ -17212,13 +17734,20 @@
           "browser_password_rules_mismatch",
           "browser_password_permission_required",
           "browser_password_login_required",
+          "browser_password_already_registered",
           "browser_password_conflict",
           "browser_password_vault_locked",
           "browser_password_registration_unavailable",
+          "browser_registration_provenance_unavailable",
+          "browser_password_service_authentication_failed",
+          "browser_password_registration_changed",
           "browser_password_save_unavailable",
           "sign_in_override_forbidden",
           "sign_in_outcome_invalid",
           "browser_sign_in_unavailable",
+          "login_unchanged_since_failure",
+          "browser_reset_permission_refused",
+          "browser_reset_transport_unavailable",
           "browser_link_not_sent",
           "browser_destination_policy_unavailable",
           "browser_destination_policy_invalid",
@@ -17276,6 +17805,15 @@
           "third_party_sign_in",
           "owner_submit",
           "payment_approval"
+        ]
+      },
+      "BrowserHelper": {
+        "type": "string",
+        "description": "Independently started helpers whose readiness cannot stand in for each other.",
+        "enum": [
+          "main",
+          "reader",
+          "webdriver"
         ]
       },
       "BrowserLanding": {
@@ -17551,6 +18089,390 @@
           "microsoft"
         ]
       },
+      "CampaignAssociateReport": {
+        "type": "object",
+        "required": [
+          "deployment_id",
+          "merchant_id",
+          "standing_offers_authorized",
+          "pending_order_verifications",
+          "consents",
+          "delivery",
+          "sales",
+          "controls"
+        ],
+        "properties": {
+          "accepted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "consents": {
+            "$ref": "#/components/schemas/CampaignConsents"
+          },
+          "controls": {
+            "$ref": "#/components/schemas/CampaignReportControls",
+            "description": "Existing authorized controls. Following a link still requires its usual permissions."
+          },
+          "delivery": {
+            "$ref": "#/components/schemas/CampaignDelivery"
+          },
+          "deployment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "merchant_billing_state": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MerchantBillingState"
+              }
+            ]
+          },
+          "merchant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pending_cost_payments": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Uncharged, unreleased running-cost payments created in the interval. Not a bill."
+          },
+          "pending_order_verifications": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Current protected submissions still awaiting order verification, irrespective of report dates."
+          },
+          "revoked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "runs": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampaignRunOutcomes"
+              }
+            ]
+          },
+          "sales": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampaignSales"
+            },
+            "description": "Orders recorded in the interval, with their current collection and settlement state."
+          },
+          "spend": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CampaignSpend"
+            },
+            "description": "Only the hiring Employer receives this field. Amounts use each asset's decimals."
+          },
+          "standing_offers_authorized": {
+            "type": "boolean",
+            "description": "Standing offer policy exists; this alone does not establish send readiness."
+          }
+        }
+      },
+      "CampaignConsents": {
+        "type": "object",
+        "required": [
+          "new_consents_currently_assigned",
+          "current_consented_assignments"
+        ],
+        "properties": {
+          "current_consented_assignments": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "new_consents_currently_assigned": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Consents accepted in the interval whose current assignment is this associate.\nReassignment changes this projection; it does not transfer historical sale earnings."
+          },
+          "shared_quota": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampaignQuota",
+                "description": "Shared across the billing owner's stores and associates; never add it across entries."
+              }
+            ]
+          }
+        }
+      },
+      "CampaignDelivery": {
+        "type": "object",
+        "required": [
+          "admitted",
+          "pending",
+          "transport_accepted",
+          "transport_failed"
+        ],
+        "properties": {
+          "admitted": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int64",
+            "description": "No transport receipt is recorded; no delivery success is implied."
+          },
+          "transport_accepted": {
+            "type": "integer",
+            "format": "int64",
+            "description": "A successful transport response, not confirmation of inbox delivery or reading."
+          },
+          "transport_failed": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "CampaignQuota": {
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "used",
+          "cap"
+        ],
+        "properties": {
+          "cap": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "used": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CampaignReportControls": {
+        "type": "object",
+        "properties": {
+          "authority": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "billing": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sale_invoices": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CampaignReportPage": {
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "observed_at",
+          "associates"
+        ],
+        "properties": {
+          "associates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampaignAssociateReport"
+            },
+            "description": "Each entry contains totals for that associate, never a total for unseen pages."
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Current observations; this is not a historical snapshot of settlement state."
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CampaignRunOutcomes": {
+        "type": "object",
+        "required": [
+          "failed",
+          "pending"
+        ],
+        "properties": {
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Failed runs ending in the requested interval."
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unfinished runs admitted in the requested interval."
+          }
+        }
+      },
+      "CampaignSales": {
+        "type": "object",
+        "description": "Native currencies and exponents remain separate. Monetary strings are exact integers.",
+        "required": [
+          "currency",
+          "currency_exponent",
+          "collection_state",
+          "completed_orders",
+          "order_basis_minor",
+          "commission_minor",
+          "employer_commission_minor",
+          "seren_commission_minor",
+          "order_refunded_minor",
+          "fee_credited_minor",
+          "dispute_lost_minor",
+          "disputed_orders",
+          "unverified_orders",
+          "pending_refund_orders",
+          "earned_usd_atomic",
+          "reversed_usd_atomic"
+        ],
+        "properties": {
+          "collection_state": {
+            "$ref": "#/components/schemas/SaleCollectionOutcome"
+          },
+          "commission_minor": {
+            "type": "string"
+          },
+          "completed_orders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "currency_exponent": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "dispute_lost_minor": {
+            "type": "string"
+          },
+          "disputed_orders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "earned_usd_atomic": {
+            "type": "string",
+            "description": "Verified paid earnings, net of reversals, excluding held refunds and open disputes.\nUSD atomic units use 6 decimal places. This is not the available cashout balance."
+          },
+          "employer_commission_minor": {
+            "type": "string"
+          },
+          "fee_credited_minor": {
+            "type": "string"
+          },
+          "order_basis_minor": {
+            "type": "string"
+          },
+          "order_refunded_minor": {
+            "type": "string"
+          },
+          "pending_refund_orders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reversed_usd_atomic": {
+            "type": "string"
+          },
+          "seren_commission_minor": {
+            "type": "string"
+          },
+          "unverified_orders": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "CampaignSpend": {
+        "type": "object",
+        "required": [
+          "asset_id",
+          "symbol",
+          "decimals",
+          "data_and_tools_atomic",
+          "running_atomic",
+          "service_atomic",
+          "refunded_atomic"
+        ],
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "data_and_tools_atomic": {
+            "type": "string",
+            "description": "Other publisher charges, including purchased data, net of current refunds."
+          },
+          "decimals": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "refunded_atomic": {
+            "type": "string"
+          },
+          "running_atomic": {
+            "type": "string",
+            "description": "Run model and compute charges, net of current refunds."
+          },
+          "service_atomic": {
+            "type": "string",
+            "description": "Run service and add-on build fees, net of current refunds."
+          },
+          "symbol": {
+            "type": "string"
+          }
+        }
+      },
       "CapabilityLabel": {
         "type": "string",
         "maxLength": 160,
@@ -17660,6 +18582,13 @@
             "format": "uuid"
           }
         }
+      },
+      "ChannelLinkAudience": {
+        "type": "string",
+        "enum": [
+          "self_chat",
+          "participants"
+        ]
       },
       "ChannelLinkKind": {
         "type": "string",
@@ -18429,6 +19358,16 @@
             "format": "int32",
             "description": "How long the window stays open, counted from its creation.",
             "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreateChannelLinkRequest": {
+        "type": "object",
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/ChannelLinkAudience",
+            "description": "Self-chat is the default. A WhatsApp participant link accepts verified private conversations only."
           }
         },
         "additionalProperties": false
@@ -19291,6 +20230,64 @@
               "stopped_run_id": {
                 "type": "string",
                 "format": "uuid"
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "DataResponse_CampaignReportPage": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "start",
+              "end",
+              "observed_at",
+              "associates"
+            ],
+            "properties": {
+              "associates": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CampaignAssociateReport"
+                },
+                "description": "Each entry contains totals for that associate, never a total for unseen pages."
+              },
+              "end": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "next_cursor": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "observed_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Current observations; this is not a historical snapshot of settlement state."
+              },
+              "start": {
+                "type": "string",
+                "format": "date-time"
               }
             }
           },
@@ -21105,6 +22102,40 @@
           }
         }
       },
+      "DataResponse_ManagedAgentParticipantRuntimeContext": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Verified shopper for one admitted private run. Contains no mailbox authority.",
+            "required": [
+              "shopper_email"
+            ],
+            "properties": {
+              "shopper_email": {
+                "type": "string",
+                "description": "Verified email address of this run's acting shopper."
+              }
+            },
+            "additionalProperties": false
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
       "DataResponse_ManagedAgentProposalList": {
         "type": "object",
         "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
@@ -21268,6 +22299,48 @@
                 "type": "string"
               }
             }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "DataResponse_ManagedAgentPublisherReadiness": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Nonsecret current readiness. This snapshot grants no authority; dispatch rechecks access.",
+            "required": [
+              "declared",
+              "binding_available",
+              "operation_allowed"
+            ],
+            "properties": {
+              "binding_available": {
+                "type": "boolean"
+              },
+              "declared": {
+                "type": "boolean"
+              },
+              "operation_allowed": {
+                "type": "boolean",
+                "description": "The exact read operation can run on the script surface without another approval."
+              }
+            },
+            "additionalProperties": false
           },
           "pagination": {
             "oneOf": [
@@ -23770,6 +24843,94 @@
           }
         }
       },
+      "DataResponse_OutreachLink": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "unsubscribe_url",
+              "outreach_allowed"
+            ],
+            "properties": {
+              "outreach_allowed": {
+                "type": "boolean",
+                "description": "Current policy only; dispatch always checks again."
+              },
+              "permission_message": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PermissionMessage",
+                    "description": "Only the exact plain-text message can use this additional recipient proof."
+                  }
+                ]
+              },
+              "unsubscribe_url": {
+                "type": "string"
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "DataResponse_OutreachReplyPage": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "replies"
+            ],
+            "properties": {
+              "next_after": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "replies": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OutreachReplyResult"
+                }
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
       "DataResponse_OwnerCopyPermission": {
         "type": "object",
         "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
@@ -24078,6 +25239,55 @@
               },
               "supports_custom_model_id": {
                 "type": "boolean"
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "DataResponse_ProspectRoster": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "store_id",
+              "canonical_storefront",
+              "contacts",
+              "remaining_slots"
+            ],
+            "properties": {
+              "canonical_storefront": {
+                "type": "string"
+              },
+              "contacts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ProspectReservation"
+                }
+              },
+              "remaining_slots": {
+                "type": "integer",
+                "description": "Check before further acquisition. Only a successful reservation claims a slot.",
+                "minimum": 0
+              },
+              "store_id": {
+                "type": "string",
+                "format": "uuid"
               }
             }
           },
@@ -25545,6 +26755,29 @@
           }
         }
       },
+      "DataResponse_String": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "string"
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
       "DataResponse_SupportAccountRead": {
         "type": "object",
         "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
@@ -26640,7 +27873,7 @@
           }
         }
       },
-      "DataResponse_Vec_ManagedAgentPublisherGrant": {
+      "DataResponse_Vec_ManagedAgentPublisherGrantAccess": {
         "type": "object",
         "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
         "required": [
@@ -26650,70 +27883,15 @@
           "data": {
             "type": "array",
             "items": {
-              "type": "object",
-              "required": [
-                "id",
-                "deployment_id",
-                "publisher_id",
-                "publisher_slug",
-                "kind",
-                "state",
-                "created_by",
-                "created_at"
-              ],
-              "properties": {
-                "activated_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "format": "date-time",
-                  "description": "First recorded activation time, retained through reconfirmation; null until an activation\nis recorded."
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ManagedAgentPublisherGrant"
                 },
-                "created_at": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "created_by": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "deployment_id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "kind": {
-                  "$ref": "#/components/schemas/PublisherGrantKind"
-                },
-                "oauth_connection_id": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "format": "uuid"
-                },
-                "publisher_id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "publisher_slug": {
-                  "type": "string"
-                },
-                "revoked_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "format": "date-time"
-                },
-                "state": {
-                  "$ref": "#/components/schemas/PublisherGrantState"
+                {
+                  "$ref": "#/components/schemas/PublisherGrantAccess"
                 }
-              }
+              ],
+              "description": "A listed grant and the publisher operations it lends."
             }
           },
           "pagination": {
@@ -28417,13 +29595,8 @@
       },
       "GuardedCheckout": {
         "type": "string",
-        "description": "Checkout protocol whose order and payment the egress adapter verifies.",
-        "enum": [
-          "best_buy",
-          "ringana",
-          "irs_direct_pay",
-          "eftps"
-        ]
+        "description": "Checkout protocol identifier: a Seren-reviewed store slug (such as `ringana` or `best_buy`) or tax payment protocol (`irs_direct_pay`, `eftps`).",
+        "pattern": "^[a-z][a-z0-9_-]{0,63}$"
       },
       "GuardedPurchaseMethod": {
         "type": "string",
@@ -32483,6 +33656,20 @@
           }
         }
       },
+      "ManagedAgentParticipantRuntimeContext": {
+        "type": "object",
+        "description": "Verified shopper for one admitted private run. Contains no mailbox authority.",
+        "required": [
+          "shopper_email"
+        ],
+        "properties": {
+          "shopper_email": {
+            "type": "string",
+            "description": "Verified email address of this run's acting shopper."
+          }
+        },
+        "additionalProperties": false
+      },
       "ManagedAgentPauseReason": {
         "type": "string",
         "enum": [
@@ -32844,6 +34031,17 @@
           }
         }
       },
+      "ManagedAgentPublisherGrantAccess": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ManagedAgentPublisherGrant"
+          },
+          {
+            "$ref": "#/components/schemas/PublisherGrantAccess"
+          }
+        ],
+        "description": "A listed grant and the publisher operations it lends."
+      },
       "ManagedAgentPublisherGrantResponse": {
         "allOf": [
           {
@@ -32872,10 +34070,56 @@
                     "description": "Why removing this grant asks the owner to confirm the remaining grants again."
                   }
                 ]
+              },
+              "template_write_operations": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TemplateWriteOperation"
+                },
+                "description": "The release writes this key serves, including whether each asks for approval."
               }
             }
           }
         ]
+      },
+      "ManagedAgentPublisherReadiness": {
+        "type": "object",
+        "description": "Nonsecret current readiness. This snapshot grants no authority; dispatch rechecks access.",
+        "required": [
+          "declared",
+          "binding_available",
+          "operation_allowed"
+        ],
+        "properties": {
+          "binding_available": {
+            "type": "boolean"
+          },
+          "declared": {
+            "type": "boolean"
+          },
+          "operation_allowed": {
+            "type": "boolean",
+            "description": "The exact read operation can run on the script surface without another approval."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ManagedAgentPublisherReadinessQuery": {
+        "type": "object",
+        "description": "Read-only readiness query for one exact script publisher operation.",
+        "required": [
+          "publisher_slug",
+          "operation_id"
+        ],
+        "properties": {
+          "operation_id": {
+            "type": "string"
+          },
+          "publisher_slug": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "ManagedAgentRecordWorkRequest": {
         "type": "object",
@@ -33854,9 +35098,39 @@
             "type": "string",
             "description": "`tool`, `script`, `publisher_call`, `workflow`, `stage` or `gap`."
           },
+          "missing_sequence_end": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Inclusive last missing runtime sequence, when known for a gap."
+          },
+          "missing_sequence_start": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Inclusive first missing runtime sequence, when known for a gap."
+          },
           "name": {
             "type": "string",
             "description": "The tool, publisher operation or phase, or `Employer tool` for a tool the Employer added."
+          },
+          "next_event_kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Kind of the first observed runtime event after the gap, when known."
+          },
+          "previous_event_kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Kind of the last observed runtime event before the gap, when known."
           },
           "started_at": {
             "type": "string",
@@ -35523,7 +36797,13 @@
             "description": "Lets the hire's skill scripts read any public HTTPS site in a reader\nbrowser that starts empty, keeps nothing and blocks downloads, in place\nof the main browser. The model's own browser tools keep the template's\nhost list."
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "example": {
+          "links": "any",
+          "display": "headed",
+          "max_session_seconds": 900,
+          "public_web": false
+        }
       },
       "ManagedAgentTemplateCardanoSigning": {
         "type": "object",
@@ -35717,13 +36997,13 @@
           "mode",
           "model_policy",
           "max_runtime_seconds",
-          "browser",
           "network_egress",
           "script_publisher_grants"
         ],
         "properties": {
           "browser": {
-            "$ref": "#/components/schemas/ManagedAgentTemplateBrowserDefaults"
+            "$ref": "#/components/schemas/ManagedAgentTemplateBrowserDefaults",
+            "description": "Optional browser settings for every hired managed agent. Omit when the\nmanaged agent does not use a browser."
           },
           "cardano_signing": {
             "oneOf": [
@@ -37098,10 +38378,12 @@
           "1password",
           "addepar",
           "arkham",
+          "aws",
           "bill-com",
           "canva",
           "cardano",
           "discord",
+          "github",
           "gmail",
           "google",
           "google-drive",
@@ -39264,6 +40546,16 @@
         },
         "additionalProperties": false
       },
+      "MerchantBillingState": {
+        "type": "string",
+        "enum": [
+          "pending_setup",
+          "active",
+          "needs_authentication",
+          "canceling",
+          "canceled"
+        ]
+      },
       "MessageEventOwnerOutcome": {
         "oneOf": [
           {
@@ -39532,6 +40824,111 @@
             "type": "string"
           },
           "revision_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OutreachLink": {
+        "type": "object",
+        "required": [
+          "unsubscribe_url",
+          "outreach_allowed"
+        ],
+        "properties": {
+          "outreach_allowed": {
+            "type": "boolean",
+            "description": "Current policy only; dispatch always checks again."
+          },
+          "permission_message": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PermissionMessage",
+                "description": "Only the exact plain-text message can use this additional recipient proof."
+              }
+            ]
+          },
+          "unsubscribe_url": {
+            "type": "string"
+          }
+        }
+      },
+      "OutreachLinkRequest": {
+        "type": "object",
+        "required": [
+          "recipient"
+        ],
+        "properties": {
+          "permission_request": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PermissionRequest",
+                "description": "Optionally compose a permission question for a verified audience member.\nA new composition requires a new request key."
+              }
+            ]
+          },
+          "recipient": {
+            "$ref": "#/components/schemas/Email",
+            "description": "The exact destination of the message being composed."
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutreachReplyDisposition": {
+        "type": "string",
+        "enum": [
+          "consented",
+          "feedback",
+          "declined",
+          "unsubscribed",
+          "revoked",
+          "identity_required",
+          "quota_exhausted"
+        ]
+      },
+      "OutreachReplyPage": {
+        "type": "object",
+        "required": [
+          "replies"
+        ],
+        "properties": {
+          "next_after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "replies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutreachReplyResult"
+            }
+          }
+        }
+      },
+      "OutreachReplyResult": {
+        "type": "object",
+        "required": [
+          "id",
+          "disposition",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "disposition": {
+            "$ref": "#/components/schemas/OutreachReplyDisposition"
+          },
+          "id": {
             "type": "string",
             "format": "uuid"
           }
@@ -39885,6 +41282,101 @@
           }
         }
       },
+      "PermissionCopy": {
+        "type": "object",
+        "required": [
+          "subject",
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "description": "Plain text. The store's permission instruction and recipient stop link are appended."
+          },
+          "subject": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PermissionMessage": {
+        "type": "object",
+        "required": [
+          "connection_id",
+          "from",
+          "subject",
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "connection_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The exact mailbox or shared line to select on the approved send."
+          },
+          "from": {
+            "type": "string"
+          },
+          "message_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Copy this exact value into the outgoing Message-ID header."
+          },
+          "reply_reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Opaque reference for reading outcomes from replies to this message."
+          },
+          "reply_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Copy this exact reply destination into the outgoing Reply-To header."
+          },
+          "subject": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PermissionRequest": {
+        "type": "object",
+        "required": [
+          "target_id",
+          "publisher"
+        ],
+        "properties": {
+          "copy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PermissionCopy",
+                "description": "Optional store-specific permission copy. Reply consent requires a transport\nthat preserves the returned Message-ID and Reply-To headers."
+              }
+            ]
+          },
+          "publisher": {
+            "type": "string",
+            "description": "A granted mail publisher, or the approved channel name for a verified shared line."
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Evidence issued for this managed agent and recipient."
+          }
+        },
+        "additionalProperties": false
+      },
       "PlaidAccount": {
         "type": "object",
         "description": "One account of a connected Item, as Plaid names it.",
@@ -40059,7 +41551,8 @@
         "description": "Why a managed agent problem closed. Historical closures can have no recorded reason.",
         "enum": [
           "passed",
-          "no_hire_on_revision"
+          "no_hire_on_revision",
+          "archived"
         ]
       },
       "Pronouns": {
@@ -40110,6 +41603,61 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "ProspectReservation": {
+        "type": "object",
+        "required": [
+          "reservation_id",
+          "contact",
+          "selected_by_deployment_id",
+          "selected_at"
+        ],
+        "properties": {
+          "contact": {
+            "$ref": "#/components/schemas/ReserveProspectRequest"
+          },
+          "reservation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "selected_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "selected_by_deployment_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ProspectRoster": {
+        "type": "object",
+        "required": [
+          "store_id",
+          "canonical_storefront",
+          "contacts",
+          "remaining_slots"
+        ],
+        "properties": {
+          "canonical_storefront": {
+            "type": "string"
+          },
+          "contacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProspectReservation"
+            }
+          },
+          "remaining_slots": {
+            "type": "integer",
+            "description": "Check before further acquisition. Only a successful reservation claims a slot.",
+            "minimum": 0
+          },
+          "store_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -40669,6 +42217,32 @@
           }
         }
       },
+      "PublisherConnectionConsentWrite": {
+        "type": "object",
+        "required": [
+          "operation_id",
+          "method",
+          "path"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The publisher catalog's description, when supplied."
+          },
+          "method": {
+            "$ref": "#/components/schemas/HttpMethod"
+          },
+          "operation_id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
       "PublisherConnectionGrantResponse": {
         "allOf": [
           {
@@ -40690,6 +42264,26 @@
             }
           }
         ]
+      },
+      "PublisherGrantAccess": {
+        "type": "object",
+        "required": [
+          "reads",
+          "writes"
+        ],
+        "properties": {
+          "reads": {
+            "type": "boolean",
+            "description": "Whether this grant lends the publisher's reads."
+          },
+          "writes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublisherConnectionConsentWrite"
+            },
+            "description": "Writes this grant lends. An empty list means read only."
+          }
+        }
       },
       "PublisherGrantKind": {
         "type": "string",
@@ -41479,6 +43073,28 @@
           }
         }
       },
+      "ReserveProspectRequest": {
+        "type": "object",
+        "required": [
+          "person_key",
+          "email",
+          "provenance"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "person_key": {
+            "type": "string",
+            "description": "Stable person identity from sourcing; reuse it across providers and associates."
+          },
+          "provenance": {
+            "type": "string",
+            "description": "Private source and verification evidence. This is not proof of merchant authority."
+          }
+        },
+        "additionalProperties": false
+      },
       "RestoreAddonRevisionRequest": {
         "type": "object",
         "required": [
@@ -41793,6 +43409,34 @@
         "oneOf": [
           {
             "type": "object",
+            "description": "The runtime acquired its reserved browser session during this execution.",
+            "required": [
+              "execution_id",
+              "session_id",
+              "helper",
+              "kind"
+            ],
+            "properties": {
+              "execution_id": {
+                "type": "string"
+              },
+              "helper": {
+                "$ref": "#/components/schemas/BrowserHelper"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "browser_ready"
+                ]
+              },
+              "session_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "The latest end of a running script's error stream, with the run's and\nthe hirer's values removed, never its standard output. `ended` marks\nthe script's last report; `exit_code` is present when the script exited.",
             "required": [
               "execution_id",
@@ -41958,6 +43602,17 @@
             }
           }
         }
+      },
+      "SaleCollectionOutcome": {
+        "type": "string",
+        "enum": [
+          "prepared",
+          "paid",
+          "processing",
+          "needs_authentication",
+          "unpaid",
+          "canceled"
+        ]
       },
       "ScriptErrorOutputSource": {
         "type": "string",
@@ -43278,6 +44933,7 @@
         "type": "string",
         "enum": [
           "google-calendar",
+          "google-calendar-mcp",
           "microsoft-calendar"
         ]
       },
@@ -43408,7 +45064,9 @@
         "enum": [
           "notion-byok",
           "google-drive",
+          "google-drive-mcp",
           "google-docs",
+          "google-docs-mcp",
           "microsoft-sharepoint",
           "granola"
         ]
@@ -44457,16 +46115,28 @@
           {
             "type": "object",
             "required": [
-              "before",
-              "after",
               "change"
             ],
             "properties": {
               "after": {
-                "$ref": "#/components/schemas/ManagedAgentTemplateBrowserDefaults"
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ManagedAgentTemplateBrowserDefaults"
+                  }
+                ]
               },
               "before": {
-                "$ref": "#/components/schemas/ManagedAgentTemplateBrowserDefaults"
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ManagedAgentTemplateBrowserDefaults"
+                  }
+                ]
               },
               "change": {
                 "type": "string",
@@ -44864,7 +46534,7 @@
       },
       "TemplateWriteOperation": {
         "type": "object",
-        "description": "A template write that an owner's sign-in grant lends the owner's account to.",
+        "description": "A template write covered by the hirer's publisher grant.",
         "required": [
           "operation_id",
           "method",
@@ -45340,6 +47010,13 @@
           "created_at"
         ],
         "properties": {
+          "account_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Email, or the configured account display name when the email is unavailable."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"

@@ -3672,6 +3672,68 @@
             "bearer_auth": []
           }
         ]
+      },
+      "delete": {
+        "tags": [
+          "seren-cloud"
+        ],
+        "summary": "Delete an uploaded run file without deleting the managed agent deployment.",
+        "description": "Only the deployment owner may delete an owner upload, including one still being verified.\nThe file's metadata, content and previously issued download links become unavailable.\nPast messages and runs keep their recorded attachment references, which no longer provide file access.\nA repeated deletion returns 404. Files produced by runs cannot be deleted through this operation.",
+        "operationId": "seren_cloud_delete_run_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "Owner-uploaded run file reference",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Uploaded run file deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ManagedAgentRunFileDeleteResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The selected file is not an owner upload"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Caller is not the deployment owner or lacks update permission"
+          },
+          "404": {
+            "description": "Deployment or uploaded run file not found"
+          },
+          "429": {
+            "description": "File mutation rate limit exceeded"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
       }
     },
     "/deployments/{id}/files/{file_id}/content": {
@@ -4024,6 +4086,118 @@
           },
           "409": {
             "description": "Approval, revision, or proposal no longer matches"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/deployments/{id}/participant-conversations": {
+      "get": {
+        "tags": [
+          "seren-cloud"
+        ],
+        "operationId": "seren_cloud_list_participant_conversations",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Managed agent deployment",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size between 1 and 100",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Nonnegative page offset",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ManagedAgentParticipantConversationPage"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "seren-cloud"
+        ],
+        "summary": "Open a private conversation with the authenticated Shopper's current assigned associate.\nOpening chat does not grant permission to send offers.",
+        "operationId": "seren_cloud_create_participant_conversation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Managed agent deployment",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateManagedAgentParticipantConversationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ManagedAgentParticipantRelationshipResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Participant authority is unavailable"
+          },
+          "409": {
+            "description": "Resolve the current associate assignment before opening this conversation"
+          },
+          "503": {
+            "description": "Merchant activation is incomplete"
           }
         },
         "security": [
@@ -5498,7 +5672,7 @@
           "seren-cloud"
         ],
         "summary": "Stream an interactive session's conversation state as Server-Sent Events.",
-        "description": "A connection starts with `active_requests`, a `CloudInteractiveSessionActiveRequests` snapshot of the conversation's runs that are queued, running or awaiting approval. Its payload `cursor` is `run-<nanoseconds>`. Without `Last-Event-ID`, its SSE `id` equals that cursor and later run updates start after it. With `Last-Event-ID`, the snapshot's SSE `id` preserves the supplied position and pending run updates continue after that position; use the last received SSE `id`, not the refreshed payload cursor, when reconnecting. Send `run-0` to receive all current run states, including completed runs. Each `run` event carries a `DataResponse<CloudDeploymentRunEvent>` and an `id` in the same `run-<nanoseconds>` format. IDs advance only after all run states at a timestamp are delivered, so reconnections can repeat run states; reconcile them by run ID. This is a current-state feed, not a log of every intermediate transition. The stream ends with `session_closed` (`{\"reason\": \"idle_expired\" | \"session_closed\"}`), `error` (`{\"error\": string}`, with an optional `code`) or `timeout` (`{\"status\": \"timeout\"}`). Ending events have no `id` and preserve the last received stream position. If the snapshot is unavailable, the first and only event is `error`.",
+        "description": "A connection starts with `active_requests`, a `CloudInteractiveSessionActiveRequests` snapshot of the conversation's runs that are queued, running or awaiting approval. Its payload `cursor` is `run-<nanoseconds>`. Without `Last-Event-ID`, its SSE `id` equals that cursor and later run updates start after it. With `Last-Event-ID`, the snapshot's SSE `id` preserves the supplied position and pending run updates continue after that position; use the last received SSE `id`, not the refreshed payload cursor, when reconnecting. Send `run-0` to receive all current run states, including completed runs. Each `run` event carries a `DataResponse<CloudDeploymentRunEvent>` and an `id` in the same `run-<nanoseconds>` format. IDs advance only after all run states at a timestamp are delivered, so reconnections can repeat run states; reconcile them by run ID. This is a current-state feed, not a log of every intermediate transition. The stream ends with `session_closed` (`{\"reason\": \"idle_expired\" | \"session_closed\"}`), `error` (`{\"error\": string}`, with an optional `code`) or `timeout` (`{\"status\": \"timeout\"}`). Ending events have no `id` and preserve the last received stream position. If the snapshot is unavailable, the first and only event is `error`. A session that is already closed or expired emits only `session_closed`, with a one-minute SSE retry hint, and ends normally. Clients should stop reconnecting after `session_closed`.",
         "operationId": "seren_cloud_stream_interactive_session",
         "parameters": [
           {
@@ -5552,9 +5726,6 @@
           },
           "406": {
             "description": "Accept header does not include text/event-stream"
-          },
-          "409": {
-            "description": "Interactive session is closed or expired"
           },
           "429": {
             "description": "Stream rate limit exceeded"
@@ -9315,6 +9486,200 @@
         ]
       }
     },
+    "/participant-conversations/{id}": {
+      "get": {
+        "tags": [
+          "seren-cloud"
+        ],
+        "operationId": "seren_cloud_get_participant_conversation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Participant relationship",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ManagedAgentParticipantRelationshipResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/participant-conversations/{id}/files/{file_id}/content": {
+      "get": {
+        "tags": [
+          "seren-cloud"
+        ],
+        "operationId": "seren_cloud_participant_file_content",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Participant relationship",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "Conversation attachment",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunFileContent"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/participant-conversations/{id}/messages": {
+      "get": {
+        "tags": [
+          "seren-cloud"
+        ],
+        "operationId": "seren_cloud_participant_messages",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Participant relationship",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Message cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "asc or desc",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ManagedAgentParticipantMessagePage"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "seren-cloud"
+        ],
+        "operationId": "seren_cloud_submit_participant_message",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Participant relationship",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitParticipantMessage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ParticipantMessageReceipt"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/pending_approvals": {
       "get": {
         "tags": [
@@ -12571,6 +12936,17 @@
               }
             ]
           },
+          "operational_notification": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NotificationReview",
+                "description": "Human confirmation that the exact channel message is solely an operational notification for this resource."
+              }
+            ]
+          },
           "option_id": {
             "oneOf": [
               {
@@ -12603,6 +12979,13 @@
           "decision_state"
         ],
         "properties": {
+          "approved_entry_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Inbox entries in the same paused run approved by this standing approval\ndecision, including `entry_id`."
+          },
           "decision_state": {
             "$ref": "#/components/schemas/ApprovalDecisionState"
           },
@@ -15456,7 +15839,7 @@
             "items": {
               "$ref": "#/components/schemas/CloudRunApprovalDecision"
             },
-            "description": "Complete decision set for the checkpoint's current pending approvals."
+            "description": "Decisions for the checkpoint's unresolved approvals. Matching recorded publisher\ndecisions fill omitted entries; omit this field when all publisher requests are decided."
           },
           "include_raw_tool_outputs": {
             "type": [
@@ -17754,6 +18137,45 @@
         },
         "additionalProperties": false
       },
+      "CloudRunMcpElicitation": {
+        "type": "object",
+        "description": "An upstream MCP server's interactive form elicitation carried through the\nrun's approval inbox as a hirer decision without bypassing publisher gates.",
+        "required": [
+          "elicitation_id",
+          "publisher_slug",
+          "tool_name",
+          "arguments_sha256",
+          "decision"
+        ],
+        "properties": {
+          "arguments_sha256": {
+            "type": "string",
+            "description": "Lowercase SHA-256 hex digest of the canonical tool arguments bound to this challenge.",
+            "maxLength": 64,
+            "minLength": 64
+          },
+          "decision": {
+            "$ref": "#/components/schemas/CloudRunManagedAgentDecision",
+            "description": "Exact hirer-facing decision and offered choices from the MCP server."
+          },
+          "elicitation_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Core's single-use elicitation challenge identifier."
+          },
+          "publisher_slug": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1
+          },
+          "tool_name": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
       "CloudRunModelCallState": {
         "type": "string",
         "description": "How a model call ended.",
@@ -18787,6 +19209,17 @@
               {
                 "$ref": "#/components/schemas/CloudRunManagedAgentDecision",
                 "description": "Present when a native tool waits for an exact, one-time hirer choice."
+              }
+            ]
+          },
+          "mcp_elicitation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CloudRunMcpElicitation",
+                "description": "Present when an upstream MCP server paused a tool call with an interactive\nform elicitation requiring the hirer's choice."
               }
             ]
           },
@@ -19892,6 +20325,20 @@
         },
         "additionalProperties": false
       },
+      "CreateManagedAgentParticipantConversationRequest": {
+        "type": "object",
+        "required": [
+          "relationship_id"
+        ],
+        "properties": {
+          "relationship_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A caller-generated identifier retained across retries."
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateWorkspaceUpload": {
         "type": "object",
         "required": [
@@ -20163,6 +20610,13 @@
               "decision_state"
             ],
             "properties": {
+              "approved_entry_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Inbox entries in the same paused run approved by this standing approval\ndecision, including `entry_id`."
+              },
               "decision_state": {
                 "$ref": "#/components/schemas/ApprovalDecisionState"
               },
@@ -24346,6 +24800,162 @@
           }
         }
       },
+      "DataResponse_ManagedAgentParticipantConversationPage": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "conversations",
+              "has_more"
+            ],
+            "properties": {
+              "conversations": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ManagedAgentParticipantRelationshipResponse"
+                }
+              },
+              "has_more": {
+                "type": "boolean"
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "DataResponse_ManagedAgentParticipantMessagePage": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "messages",
+              "has_more"
+            ],
+            "properties": {
+              "has_more": {
+                "type": "boolean"
+              },
+              "messages": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ManagedAgentParticipantMessage"
+                }
+              },
+              "next_cursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "DataResponse_ManagedAgentParticipantRelationshipResponse": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "relationship_id",
+              "organization_id",
+              "subject_user_id",
+              "deployment_id",
+              "conversation_id",
+              "role",
+              "revocation_generation"
+            ],
+            "properties": {
+              "conversation_id": {
+                "type": "string"
+              },
+              "deployment_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "organization_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "relationship_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "represented_merchant_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "revocation_generation": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "revoked_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "role": {
+                "$ref": "#/components/schemas/ManagedAgentParticipantRole"
+              },
+              "subject_user_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
       "DataResponse_ManagedAgentRunFile": {
         "type": "object",
         "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
@@ -24414,6 +25024,38 @@
               "sha256": {
                 "type": "string",
                 "description": "Hex SHA-256 of the file content."
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "DataResponse_ManagedAgentRunFileDeleteResponse": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Confirmation that the selected owner upload is no longer available.",
+            "required": [
+              "deleted"
+            ],
+            "properties": {
+              "deleted": {
+                "type": "boolean"
               }
             }
           },
@@ -25183,6 +25825,38 @@
               },
               "requires_secret_resolution_result": {
                 "type": "boolean"
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "DataResponse_ParticipantMessageReceipt": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "message_id"
+            ],
+            "properties": {
+              "message_id": {
+                "type": "string",
+                "format": "uuid"
               }
             }
           },
@@ -27641,13 +28315,8 @@
       },
       "GuardedCheckout": {
         "type": "string",
-        "description": "Checkout protocol whose order and payment the egress adapter verifies.",
-        "enum": [
-          "best_buy",
-          "ringana",
-          "irs_direct_pay",
-          "eftps"
-        ]
+        "description": "Checkout protocol identifier: a Seren-reviewed store slug (such as `ringana` or `best_buy`) or tax payment protocol (`irs_direct_pay`, `eftps`).",
+        "pattern": "^[a-z][a-z0-9_-]{0,63}$"
       },
       "GuardedPurchaseMethod": {
         "type": "string",
@@ -29138,6 +29807,160 @@
           }
         }
       },
+      "ManagedAgentParticipantConversationPage": {
+        "type": "object",
+        "required": [
+          "conversations",
+          "has_more"
+        ],
+        "properties": {
+          "conversations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManagedAgentParticipantRelationshipResponse"
+            }
+          },
+          "has_more": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ManagedAgentParticipantMessage": {
+        "type": "object",
+        "required": [
+          "message_id",
+          "role",
+          "content",
+          "files",
+          "created_at"
+        ],
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "edited_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CloudConversationMessageFile"
+            }
+          },
+          "message_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "role": {
+            "type": "string"
+          },
+          "unavailable": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CloudConversationMessageUnavailable"
+              }
+            ]
+          }
+        }
+      },
+      "ManagedAgentParticipantMessagePage": {
+        "type": "object",
+        "required": [
+          "messages",
+          "has_more"
+        ],
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManagedAgentParticipantMessage"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ManagedAgentParticipantRelationshipResponse": {
+        "type": "object",
+        "required": [
+          "relationship_id",
+          "organization_id",
+          "subject_user_id",
+          "deployment_id",
+          "conversation_id",
+          "role",
+          "revocation_generation"
+        ],
+        "properties": {
+          "conversation_id": {
+            "type": "string"
+          },
+          "deployment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "relationship_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "represented_merchant_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "revocation_generation": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "revoked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ManagedAgentParticipantRole"
+          },
+          "subject_user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ManagedAgentParticipantRole": {
+        "type": "string",
+        "enum": [
+          "publishing_owner",
+          "hiring_employer",
+          "merchant_contact",
+          "shopper"
+        ]
+      },
       "ManagedAgentPauseReason": {
         "type": "string",
         "enum": [
@@ -29311,6 +30134,18 @@
           "sha256": {
             "type": "string",
             "description": "Hex SHA-256 of the file content."
+          }
+        }
+      },
+      "ManagedAgentRunFileDeleteResponse": {
+        "type": "object",
+        "description": "Confirmation that the selected owner upload is no longer available.",
+        "required": [
+          "deleted"
+        ],
+        "properties": {
+          "deleted": {
+            "type": "boolean"
           }
         }
       },
@@ -31234,6 +32069,34 @@
         },
         "additionalProperties": false
       },
+      "NotificationPurpose": {
+        "type": "string",
+        "description": "The human confirms that the entire message serves only this operational purpose.",
+        "enum": [
+          "inventory",
+          "order_status",
+          "account_status"
+        ]
+      },
+      "NotificationReview": {
+        "type": "object",
+        "description": "A review of the exact message for the authenticated person's administrative destination.",
+        "required": [
+          "purpose",
+          "resource_id"
+        ],
+        "properties": {
+          "purpose": {
+            "$ref": "#/components/schemas/NotificationPurpose"
+          },
+          "resource_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The managed resource whose operation is being reviewed."
+          }
+        },
+        "additionalProperties": false
+      },
       "OrchestrationMode": {
         "type": "string",
         "description": "Cloud deployment orchestration mode.\n\n`Script` (default): container runs user code directly (existing behavior).\n`Llm`: container runs the seren-orchestrator LLM tool-calling loop.",
@@ -31325,6 +32188,21 @@
           },
           {
             "type": "object",
+            "description": "Private output for the enclosing context's authenticated user only.\n\nThis does not grant organization-wide output or change the organization\nperforming the work. No separate recipient identifier is accepted.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "authenticated_person"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "External channel represented by a current organization binding.",
             "required": [
               "binding",
@@ -31389,6 +32267,18 @@
             "type": "integer",
             "format": "int64",
             "description": "Total number of items across all pages"
+          }
+        }
+      },
+      "ParticipantMessageReceipt": {
+        "type": "object",
+        "required": [
+          "message_id"
+        ],
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -32466,6 +33356,28 @@
         },
         "additionalProperties": false
       },
+      "SubmitParticipantMessage": {
+        "type": "object",
+        "required": [
+          "client_message_id",
+          "expected_revocation_generation",
+          "message"
+        ],
+        "properties": {
+          "client_message_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expected_revocation_generation": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "TaskLabel": {
         "type": "string",
         "description": "Organization-defined policy selector in canonical form.\n\nThe syntax is enforced during deserialization rather than by convention, so\nevery producer and consumer of an [`OrganizationWorkContext`] agrees on which labels\nexist without each one repeating the check.",
@@ -32806,6 +33718,17 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          },
+          "origin": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RefusalOrigin",
+                "description": "Component that refused the call (Seren Core, the runtime, or an upstream publisher)."
+              }
+            ]
           },
           "reason_code": {
             "type": [

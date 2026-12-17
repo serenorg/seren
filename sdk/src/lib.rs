@@ -203,6 +203,77 @@ impl Client {
         Ok(Self::new_with_client(&config.base_url, http_client))
     }
 
+    /// Read files with a proposes-only release pass. `None` means the known
+    /// revision is still current (204); `Some` contains the current files (200).
+    #[allow(clippy::result_large_err)]
+    pub async fn get_managed_agent_template_source_files(
+        &self,
+        organization_id: &uuid::Uuid,
+        slug: &str,
+        known_revision: Option<i64>,
+    ) -> Result<Option<ResponseValue<DataResponseManagedAgentTemplateSourceFiles>>, Error<()>> {
+        let url = format!(
+            "{}/organizations/{organization_id}/templates/{}/source-files",
+            self.baseurl.trim_end_matches('/'),
+            progenitor_client::encode_path(slug)
+        );
+        let mut request = self.client.get(url);
+        if let Some(revision) = known_revision {
+            request = request.query(&[("known_revision", revision)]);
+        }
+        self.optional_json_reply(request, "get_managed_agent_template_source_files", 200)
+            .await
+    }
+
+    /// Execute an authorized participant-memory operation. `None` means it
+    /// completed (204); `Some` contains the accepted operation's reply (202).
+    #[allow(clippy::result_large_err)]
+    pub async fn execute_participant_memory_runtime_operation(
+        &self,
+        deployment_id: &uuid::Uuid,
+        conversation_id: &uuid::Uuid,
+        operation: &str,
+        body: &serde_json::Value,
+    ) -> Result<Option<ResponseValue<DataResponseValue>>, Error<()>> {
+        let url = format!(
+            "{}/service/private-memory/{deployment_id}/{conversation_id}/{}",
+            self.baseurl.trim_end_matches('/'),
+            progenitor_client::encode_path(operation)
+        );
+        self.optional_json_reply(
+            self.client.post(url).json(body),
+            "execute_participant_memory_runtime_operation",
+            202,
+        )
+        .await
+    }
+
+    #[allow(clippy::result_large_err)]
+    async fn optional_json_reply<T: serde::de::DeserializeOwned>(
+        &self,
+        request: reqwest::RequestBuilder,
+        operation_id: &'static str,
+        json_status: u16,
+    ) -> Result<Option<ResponseValue<T>>, Error<()>> {
+        use progenitor_client::{ClientHooks, ClientInfo, OperationInfo};
+        let mut request = request
+            .header(reqwest::header::ACCEPT, "application/json")
+            .header("api-version", <Self as ClientInfo<()>>::api_version())
+            .build()?;
+        let info = OperationInfo { operation_id };
+        self.pre(&mut request, &info).await?;
+        let result = self.exec(request, &info).await;
+        self.post(&result, &info).await?;
+        let response = result?;
+        match response.status().as_u16() {
+            204 => Ok(None),
+            status if status == json_status => {
+                ResponseValue::from_response(response).await.map(Some)
+            }
+            _ => Err(Error::UnexpectedResponse(response)),
+        }
+    }
+
     /// Upload and normalize the signed-in user's avatar.
     ///
     /// This method is implemented manually because Progenitor does not
@@ -231,6 +302,51 @@ impl Client {
             .build()?;
         let info = OperationInfo {
             operation_id: "upload_current_user_avatar",
+        };
+
+        self.pre(&mut request, &info).await?;
+        let result = self.exec(request, &info).await;
+        self.post(&result, &info).await?;
+        let response = result?;
+
+        match response.status().as_u16() {
+            200 => ResponseValue::from_response(response).await,
+            _ => Err(Error::UnexpectedResponse(response)),
+        }
+    }
+
+    /// Upload and normalize an organization's avatar.
+    ///
+    /// This method is implemented manually because Progenitor does not
+    /// currently generate multipart request bodies.
+    // Returns `progenitor_client::Error` by value to keep the signature
+    // identical to the generated operations, which allow the same lint.
+    #[allow(clippy::result_large_err)]
+    pub async fn upload_organization_avatar(
+        &self,
+        organization_id: &uuid::Uuid,
+        file_name: &str,
+        file: Vec<u8>,
+    ) -> Result<ResponseValue<DataResponseAvatarUploaded>, Error<()>> {
+        use progenitor_client::{ClientHooks, ClientInfo, OperationInfo};
+
+        let form = reqwest::multipart::Form::new().part(
+            "file",
+            reqwest::multipart::Part::bytes(file).file_name(file_name.to_string()),
+        );
+        let url = format!(
+            "{}/organizations/{organization_id}/avatar",
+            self.baseurl.trim_end_matches('/')
+        );
+        let mut request = self
+            .client
+            .post(url)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .header("api-version", <Self as ClientInfo<()>>::api_version())
+            .multipart(form)
+            .build()?;
+        let info = OperationInfo {
+            operation_id: "upload_organization_avatar",
         };
 
         self.pre(&mut request, &info).await?;
@@ -2613,7 +2729,7 @@ mod tests {
 
     fn organization_template_wire(review_state: &str) -> serde_json::Value {
         let mut wire = json!({"slug": "research", "display_name": "Researcher", "active": true,
-            "catalog_listed": false, "draft": false, "files_withheld": false, "listed": false, "current_revision": 7, "review_state": review_state,
+            "catalog_listed": false, "draft": false, "files_withheld": false, "owner_connection": "sign_in_only", "created_at": "2026-12-17T00:00:00Z", "listed": false, "current_revision": 7, "review_state": review_state,
             "source_deployment_id": Uuid::new_v4()});
         if review_state == "rejected" {
             wire["review_reason"] = json!("Add a clearer job description.");
@@ -3175,6 +3291,11 @@ mod tests {
                 "#/components/schemas/DataResponse_AvatarUploaded",
             ),
             (
+                "/organizations/{organization_id}/avatar",
+                "upload_organization_avatar",
+                "#/components/schemas/DataResponse_AvatarUploaded",
+            ),
+            (
                 "/organizations/{organization_id}/templates/{slug}/avatar",
                 "upload_managed_agent_template_avatar",
                 "#/components/schemas/DataResponse_ManagedAgentTemplateProfile",
@@ -3224,6 +3345,7 @@ mod tests {
                     && matches!(
                         path.as_str(),
                         "/users/me/avatar"
+                            | "/organizations/{organization_id}/avatar"
                             | "/organizations/{organization_id}/templates/{slug}/avatar"
                             | "/organizations/{organization_id}/addons/{name}/thumbnail"
                             | "/organizations/{organization_id}/templates/{slug}/build-order/finished"
@@ -3641,6 +3763,7 @@ mod tests {
             "label": "Main CI",
             "approved_by_user_id": approver_id,
             "files_withheld_templates": [],
+            "proposes_only_templates": [],
             "first_release_approved_templates": [],
             "ci_product": "github_actions",
             "issuer": "https://token.actions.githubusercontent.com",
@@ -3659,6 +3782,7 @@ mod tests {
             "label": "Temporary key",
             "approved_by_user_id": approver_id,
             "files_withheld_templates": [],
+            "proposes_only_templates": [],
             "first_release_approved_templates": [],
             "key_prefix": "serenrk_0123",
             "expires_at": expires_at,
@@ -3890,6 +4014,8 @@ mod tests {
                     "catalog_listed": false,
                     "draft": false,
                     "files_withheld": false,
+                    "owner_connection": "sign_in_only",
+                    "created_at": "2026-12-17T00:00:00Z",
                     "current_revision": 3,
                     "review_state": "approved",
                     "release": {
@@ -3907,6 +4033,8 @@ mod tests {
                     "catalog_listed": false,
                     "draft": false,
                     "files_withheld": false,
+                    "owner_connection": "sign_in_only",
+                    "created_at": "2026-12-17T00:00:00Z",
                     "current_revision": 1,
                     "review_state": "pending",
                     "release": null
@@ -3938,6 +4066,7 @@ mod tests {
                 &organization_id,
                 &crate::CreateManagedAgentReleaseSourceRequest::SignedRun {
                     files_withheld_templates: vec![],
+                    proposes_only_templates: vec![],
                     first_release_approved_templates: vec![],
                     label: "Main CI".into(),
                     ci_product: crate::ReleaseCiProduct::GithubActions,
@@ -3960,6 +4089,7 @@ mod tests {
                 &organization_id,
                 &crate::CreateManagedAgentReleaseSourceRequest::ReleaseKey {
                     files_withheld_templates: vec![],
+                    proposes_only_templates: vec![],
                     first_release_approved_templates: vec![],
                     label: "Temporary key".into(),
                     expires_in_days: 14,
@@ -4093,7 +4223,7 @@ mod tests {
         assert_eq!(refused.status, crate::HeldReleaseStatus::Refused);
 
         let templates = client
-            .list_organization_managed_agent_templates(&organization_id, None)
+            .list_organization_managed_agent_templates(&organization_id, None, None)
             .await
             .unwrap()
             .into_inner()

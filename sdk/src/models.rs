@@ -244,6 +244,13 @@ pub struct UpdateOAuthProviderRequest {
         deserialize_with = "deserialize_double_option"
     )]
     pub userinfo_id_path: Option<Option<String>>,
+    /// Account display-name JSON Pointer. Omission preserves it; null clears it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
+    pub userinfo_name_path: Option<Option<String>>,
     /// Account lookup method, `get` or `post`. If omitted, left unchanged. If
     /// null, reset to `get`.
     #[serde(
@@ -281,6 +288,15 @@ pub struct UpdateManagedAgentReleaseSourceRequest {
     pub environment: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// Replaces the template slugs whose files are withheld from the organization.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files_withheld_templates: Option<Vec<String>>,
+    /// Replaces the template slugs whose first release may publish without a hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_release_approved_templates: Option<Vec<String>>,
+    /// Replaces the template slugs whose changed releases require approval.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proposes_only_templates: Option<Vec<String>>,
     /// Replaces the source's managed agent template slugs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub templates: Option<Vec<String>>,
