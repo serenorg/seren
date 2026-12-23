@@ -3789,7 +3789,7 @@ mod tests {
             ))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
                 "data": [{
-                    "slug": "alina-golub",
+                    "slug": "sample-original",
                     "page_slug": "roxy-barlow",
                     "display_name": "Roxy Barlow",
                     "mcp_url": "https://mcp.serendb.com/employees/roxy-barlow",
@@ -3804,6 +3804,10 @@ mod tests {
                         },
                         "message": "Trace the wallet {{address}}."
                     }]
+                }, {
+                    "slug": "sample-first", "page_slug": "sample-conflict"
+                }, {
+                    "slug": "sample-conflict", "page_slug": "sample-second"
                 }]
             })))
             .mount(&core)
@@ -3982,6 +3986,26 @@ mod tests {
         ] {
             assert!(body.contains(tool), "{tool} missing from {body}");
         }
+
+        // The original configured address still offers the same tools after a page rename.
+        let response = app
+            .clone()
+            .oneshot(call("sample-original", Some(&jwt), "tools/list"))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let original = read(response).await;
+        assert!(
+            original.contains(r#""name":"task_trace_wallet""#),
+            "{original}"
+        );
+        let response = app
+            .clone()
+            .oneshot(call("sample-conflict", Some(&jwt), "tools/list"))
+            .await
+            .unwrap();
+        let conflict = read(response).await;
+        assert!(conflict.contains("-32004"), "{conflict}");
 
         // Signed, unknown: -32004.
         let response = app
