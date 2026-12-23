@@ -17487,7 +17487,7 @@
           "managed-agent-templates"
         ],
         "summary": "Switch the model the managed agent's hires run, its ordered backup models,\nand for Codex or provider-key managed agents its `reasoning_effort`, without\na new release.",
-        "description": "Records the managed agent's next revision, which keeps every other setting\nof the current one, and gives Employers the Owner's `release_note` or a\nnote describing the change. Existing hires take it as they take a release,\nunder their Employers' update settings, and a rollback to the previous\nrevision restores the previous model and reasoning effort. A later release\nsets the model and reasoning effort its own `deploy_defaults` name. Sending\nthe current model, backup models, and reasoning effort again changes\nnothing. For a Codex or provider-key managed agent, the request sets the\nSeren Private Model its hires run when the Owner's credentials don't serve\nthem, keeps the Owner's model connection, and updates `reasoning_effort`\nwhen provided (`null` clears it; omitting keeps the current setting).",
+        "description": "Records the managed agent's next revision, which keeps every other setting\nof the current one, and gives Employers the Owner's `release_note` or a\nnote describing the change. Existing hires take it as they take a release,\nunder their Employers' update settings, and a rollback to the previous\nrevision restores the previous model and reasoning effort. A later release\nsets the model and reasoning effort its own `deploy_defaults` name. Sending\nthe current model, backup models, and reasoning effort again changes\nnothing. For a Codex or provider-key managed agent, the request sets the\nSeren Private Model its hires run when the Owner's credentials don't serve\nthem, keeps the Owner's model connection, and updates `reasoning_effort`\nwhen provided (`null` clears it; omitting keeps the current setting).\n\nSend `seren_models` instead of `model_id` to run the hires on one Seren\nModels model alone, optionally held to one of its listed providers; send\n`model_id` again to move them back to a Seren Private Model.",
         "operationId": "set_managed_agent_template_model",
         "parameters": [
           {
@@ -17532,7 +17532,7 @@
             }
           },
           "400": {
-            "description": "A model is not an approved Seren Private Model (`managed_agent_template_model_not_approved`), a backup model is listed twice or repeats `model_id` (`managed_agent_template_model_duplicate`), `reasoning_effort` is not an accepted level for the selected model (`managed_agent_template_reasoning_effort_invalid`, with `accepted_reasoning_efforts` in `details`), `reasoning_effort` was supplied for a Seren Private Model managed agent (`managed_agent_template_reasoning_effort_unsupported`), or the release note is invalid"
+            "description": "Neither or both of `model_id` and `seren_models` were sent, or `seren_models` was sent with backup models or a reasoning effort (`managed_agent_template_model_choice_invalid`), the Seren Models model or provider is not listed or does not stream and call tools (`seren_models_model_not_listed`), `seren_models` was sent for a Codex or provider-key managed agent (`managed_agent_template_seren_models_unsupported`), the choice breaks the managed agent's privacy mode, a model is not an approved Seren Private Model (`managed_agent_template_model_not_approved`), a backup model is listed twice or repeats `model_id` (`managed_agent_template_model_duplicate`), `reasoning_effort` is not an accepted level for the selected model (`managed_agent_template_reasoning_effort_invalid`, with `accepted_reasoning_efforts` in `details`), `reasoning_effort` was supplied for a Seren Private Model managed agent (`managed_agent_template_reasoning_effort_unsupported`), or the release note is invalid"
           },
           "401": {
             "description": "Authentication required"
@@ -17544,10 +17544,10 @@
             "description": "Managed agent not found, or its sandbox runtime class is no longer offered (`runtime_class_not_found`)"
           },
           "409": {
-            "description": "The managed agent runs one Seren Models model alone (`managed_agent_template_model_pinned`), one of its run kinds is priced below its minimum (`run_fee_below_minimum`), or the rollout could not start"
+            "description": "One of the managed agent's run kinds is priced below its minimum (`run_fee_below_minimum`), or the rollout could not start"
           },
           "503": {
-            "description": "Seren does not yet offer the requested purchase protection (`guarded_purchases_unavailable`) or Owner model reasoning effort (`managed_agent_template_reasoning_effort_unavailable`)"
+            "description": "The Seren Models list could not be read (`seren_models_list_unavailable`), or Seren does not yet offer the requested purchase protection (`guarded_purchases_unavailable`) or Owner model reasoning effort (`managed_agent_template_reasoning_effort_unavailable`)"
           }
         },
         "security": [
@@ -22215,6 +22215,38 @@
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/service/model-routes": {
+      "get": {
+        "tags": [
+          "Service model routes"
+        ],
+        "summary": "Return the live model routes of active publishers and the platform price multiplier.",
+        "operationId": "list_service_model_routes",
+        "responses": {
+          "200": {
+            "description": "Live model routes of active publishers and the platform price multiplier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ModelRoutesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Dedicated service authentication required"
+          },
+          "503": {
+            "description": "Model route service unavailable"
           }
         },
         "security": [
@@ -36202,6 +36234,10 @@
                 "type": "string",
                 "description": "Display name of `model_id`."
               },
+              "model_provider": {
+                "type": "string",
+                "description": "Provider tag every model call of a Seren Models model goes to. Omitted\nwhen any listed provider may serve it."
+              },
               "reasoning_effort": {
                 "$ref": "#/components/schemas/OwnerModelReasoningEffort",
                 "description": "Reasoning effort sent on each Codex or provider-key model call. Omitted\nwhen unset (Codex runs at `medium`; provider-key models use the\nprovider's default)."
@@ -36257,6 +36293,10 @@
               "model_name": {
                 "type": "string",
                 "description": "Display name of `model_id`."
+              },
+              "model_provider": {
+                "type": "string",
+                "description": "Provider tag every model call of a Seren Models model goes to. Omitted\nwhen any listed provider may serve it."
               },
               "reasoning_effort": {
                 "$ref": "#/components/schemas/OwnerModelReasoningEffort",
@@ -37085,6 +37125,48 @@
               },
               "state": {
                 "$ref": "#/components/schemas/MerchantBillingState"
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "DataResponse_ModelRoutesResponse": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Live publisher model routes and the platform caller price multiplier.",
+            "required": [
+              "seren_price_multiplier",
+              "routes"
+            ],
+            "properties": {
+              "routes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ServiceModelRoute"
+                },
+                "description": "Live model routes for active publishers."
+              },
+              "seren_price_multiplier": {
+                "type": "string",
+                "description": "Caller price multiplier for platform routes.",
+                "example": "1.05"
               }
             }
           },
@@ -55242,9 +55324,11 @@
             "properties": {
               "model_id": {
                 "type": "string",
-                "enum": [
-                  "google/gemini-4-argon-us"
-                ]
+                "description": "A Seren Models model that streams and calls tools, exact as listed."
+              },
+              "model_provider": {
+                "type": "string",
+                "description": "Provider tag from the model's list entry. When set, every model call goes to this provider only."
               },
               "provider": {
                 "type": "string",
@@ -55317,6 +55401,10 @@
             "type": "string",
             "description": "Display name of `model_id`."
           },
+          "model_provider": {
+            "type": "string",
+            "description": "Provider tag every model call of a Seren Models model goes to. Omitted\nwhen any listed provider may serve it."
+          },
           "reasoning_effort": {
             "$ref": "#/components/schemas/OwnerModelReasoningEffort",
             "description": "Reasoning effort sent on each Codex or provider-key model call. Omitted\nwhen unset (Codex runs at `medium`; provider-key models use the\nprovider's default)."
@@ -55352,6 +55440,10 @@
           "model_name": {
             "type": "string",
             "description": "Display name of `model_id`."
+          },
+          "model_provider": {
+            "type": "string",
+            "description": "Provider tag every model call of a Seren Models model goes to. Omitted\nwhen any listed provider may serve it."
           },
           "reasoning_effort": {
             "$ref": "#/components/schemas/OwnerModelReasoningEffort",
@@ -56990,6 +57082,28 @@
           "image_input",
           "reasoning"
         ]
+      },
+      "ModelRoutesResponse": {
+        "type": "object",
+        "description": "Live publisher model routes and the platform caller price multiplier.",
+        "required": [
+          "seren_price_multiplier",
+          "routes"
+        ],
+        "properties": {
+          "routes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceModelRoute"
+            },
+            "description": "Live model routes for active publishers."
+          },
+          "seren_price_multiplier": {
+            "type": "string",
+            "description": "Caller price multiplier for platform routes.",
+            "example": "1.05"
+          }
+        }
       },
       "ModelSignIn": {
         "type": "object",
@@ -66328,6 +66442,110 @@
           }
         }
       },
+      "ServiceModelRoute": {
+        "type": "object",
+        "description": "One live model route served by an active publisher.",
+        "required": [
+          "publisher_id",
+          "publisher_slug",
+          "publisher_name",
+          "model",
+          "upstream_model",
+          "base_url",
+          "credential",
+          "input_price_per_mtok",
+          "output_price_per_mtok",
+          "context_length",
+          "max_output_tokens",
+          "features",
+          "retains_prompts"
+        ],
+        "properties": {
+          "base_url": {
+            "type": "string"
+          },
+          "cached_input_price_per_mtok": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "0.10"
+          },
+          "context_length": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "credential": {
+            "type": "string",
+            "description": "Upstream server credential for this route."
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelFeature"
+            }
+          },
+          "idle_window_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "input_price_per_mtok": {
+            "type": "string",
+            "example": "0.40"
+          },
+          "max_output_tokens": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "measured_first_token_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "measured_tokens_per_second": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "model": {
+            "type": "string"
+          },
+          "output_price_per_mtok": {
+            "type": "string",
+            "example": "1.20"
+          },
+          "publisher_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "publisher_name": {
+            "type": "string"
+          },
+          "publisher_slug": {
+            "type": "string"
+          },
+          "retains_prompts": {
+            "type": "boolean"
+          },
+          "startup_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "upstream_model": {
+            "type": "string"
+          }
+        }
+      },
       "Session": {
         "type": "object",
         "description": "Response for listing user sessions (hides sensitive token hash)",
@@ -66470,9 +66688,6 @@
       },
       "SetManagedAgentTemplateModel": {
         "type": "object",
-        "required": [
-          "model_id"
-        ],
         "properties": {
           "fallback_models": {
             "type": "array",
@@ -66482,8 +66697,11 @@
             "description": "Approved Seren Private Models tried in order when `model_id` is\nunavailable, each once and never `model_id` itself. Omit for none."
           },
           "model_id": {
-            "type": "string",
-            "description": "Approved Seren Private Model the managed agent's hires run. For a Codex\nor provider-key managed agent, the Seren Private Model its hires run\nwhen the Owner's credentials don't serve them."
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Approved Seren Private Model the managed agent's hires run. For a Codex\nor provider-key managed agent, the Seren Private Model its hires run\nwhen the Owner's credentials don't serve them. Send either `model_id`\nor `seren_models`."
           },
           "reasoning_effort": {
             "oneOf": [
@@ -66508,6 +66726,38 @@
           "rollout": {
             "type": "boolean",
             "description": "Whether to offer the new revision to existing hires now. Each hire\nfollows its Employer's update setting either way; without `rollout`\nthe update job offers it on its next pass."
+          },
+          "seren_models": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SetManagedAgentTemplateSerenModelsModel",
+                "description": "A Seren Models model the managed agent's hires run alone, optionally\nheld to one of its listed providers. Send either `model_id` or\n`seren_models`; refused for a Codex or provider-key managed agent."
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetManagedAgentTemplateSerenModelsModel": {
+        "type": "object",
+        "description": "A Seren Models model for a managed agent's hires.",
+        "required": [
+          "model_id"
+        ],
+        "properties": {
+          "model_id": {
+            "type": "string",
+            "description": "A model the Seren Models list shows streaming and calling tools on\nevery provider that could serve it, exact as listed."
+          },
+          "model_provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Provider tag from the model's list entry. When set, every model call\ngoes to this provider only, and only its features and limits apply."
           }
         },
         "additionalProperties": false

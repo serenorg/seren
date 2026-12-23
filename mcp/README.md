@@ -343,7 +343,7 @@ An Owner can run their Employees on their own model keys or ChatGPT plan, and le
 |------|-------|
 | Sign in with ChatGPT: show the user `user_code` and `verification_url`, then poll until `connected` or `expired` | `start_chatgpt_sign_in`, `get_chatgpt_sign_in` |
 | Read, attach in failover order, or detach an Employee's Owner model credentials | `get_seren_agent_template_model_credentials`, `set_seren_agent_template_model_credentials`, `detach_seren_agent_template_model_credentials` |
-| Read or switch the Seren Private Model an Employee's hires run, and its backup models | `get_seren_agent_template_model`, `update_seren_agent_template_model` |
+| Read or switch the model an Employee's hires run: a Seren Private Model with its backup models, or a Seren Models model optionally held to one provider (`seren_models`, `model_provider`) | `get_seren_agent_template_model`, `update_seren_agent_template_model` |
 | Allow or stop an Employer using the Owner's credentials, with daily and monthly caps | `list_owner_model_grants`, `update_owner_model_grant` |
 | Read or set the Owner's monthly model budget and the time zone of daily caps | `get_owner_model_budget`, `update_owner_model_budget` |
 | Read Owner-funded spend per Employer against its caps | `get_owner_model_spend` |
