@@ -2146,6 +2146,33 @@ pub struct UpdatePublisherPricingParams {
     /// Most queries a caller may make per minute
     #[serde(default)]
     pub max_queries_per_minute: Option<i32>,
+    /// Model-specific usage prices (`audio_seconds`). Omit to keep current prices; pass an empty list to remove them.
+    #[serde(default)]
+    pub usage_pricing: Option<Vec<seren::UsagePricing>>,
+}
+
+/// Parameters for listing a publisher's models
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListPublisherModelsParams {
+    /// Publisher slug (unique identifier) to list models for
+    pub slug: String,
+    /// Organization that owns the publisher. Needed when you belong to more than one.
+    #[serde(default)]
+    pub organization_id: Option<Uuid>,
+}
+
+/// Parameters for replacing a publisher's models
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetPublisherModelsParams {
+    /// Publisher slug (unique identifier) to set models for
+    pub slug: String,
+    /// Organization that owns the publisher. Needed when you belong to more than one.
+    #[serde(default)]
+    pub organization_id: Option<Uuid>,
+    /// Whole list of models the publisher offers. Replaces the existing list; any omitted model is removed.
+    pub models: Vec<seren::PublisherModelEntry>,
 }
 
 /// Parameters for reading a publisher's credential review
@@ -7899,6 +7926,61 @@ async fn resolve_publisher_id(
         .await?
         .into_inner();
     Ok(response.data.id)
+}
+
+/// Use the given organization, or the caller's only organization.
+async fn resolve_publisher_organization_id(
+    api_client: &seren::Client,
+    organization_id: Option<Uuid>,
+    action: &str,
+) -> Result<Uuid, McpError> {
+    if let Some(organization_id) = organization_id {
+        return Ok(organization_id);
+    }
+
+    let orgs_response = api_client
+        .list_organizations()
+        .into_mcp_result()
+        .await?
+        .into_inner();
+
+    match orgs_response.data.as_slice() {
+        [org] => Ok(org.id),
+        [] => Err(McpError::internal_error(
+            format!("No organization found for this API key. Cannot {action}."),
+            None,
+        )),
+        _ => Err(McpError::invalid_params(
+            "Pass organization_id: you belong to more than one organization. list_organizations shows them.",
+            None,
+        )),
+    }
+}
+
+/// Find one of the organization's own publishers, active or switched off, by slug.
+async fn resolve_org_publisher_id_by_slug(
+    api_client: &seren::Client,
+    organization_id: &Uuid,
+    slug: &str,
+) -> Result<Uuid, McpError> {
+    let response = api_client
+        .list_org_publishers(organization_id)
+        .into_mcp_result()
+        .await?
+        .into_inner();
+    response
+        .data
+        .iter()
+        .find(|publisher| publisher.slug == slug)
+        .map(|publisher| publisher.id)
+        .ok_or_else(|| {
+            McpError::invalid_params(
+                format!(
+                    "Publisher '{slug}' is not one of organization {organization_id}'s publishers. Use list_organization_publishers to see them."
+                ),
+                None,
+            )
+        })
 }
 
 fn connection_string_with_database(
@@ -16343,7 +16425,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Update a publisher's pricing configuration. This updates prices for API calls, database queries, and other billable operations. Works with a sign-in or an API key of the organization that owns the publisher. Pass organization_id when you belong to more than one organization. Use get_agent_publisher first to see current pricing.",
+        description = "Update a publisher's pricing configuration. This updates prices for API calls, database queries, optional model-specific usage_pricing, and other billable operations (use set_publisher_models for per-token model prices). Works with a sign-in or an API key of the organization that owns the publisher. Pass organization_id when you belong to more than one organization. Use get_agent_publisher first to see current pricing.",
         annotations(read_only_hint = false, open_world_hint = false)
     )]
     async fn update_publisher_pricing(
@@ -16395,32 +16477,12 @@ API endpoint: {endpoint}",
                 )
             })?;
 
-        let organization_id = if let Some(organization_id) = params.organization_id {
-            organization_id
-        } else {
-            let orgs_response = api_client
-                .list_organizations()
-                .into_mcp_result()
-                .await?
-                .into_inner();
-
-            match orgs_response.data.as_slice() {
-                [org] => org.id,
-                [] => {
-                    return Err(McpError::internal_error(
-                        "No organization found for this API key. Cannot update publisher pricing."
-                            .to_string(),
-                        None,
-                    ));
-                }
-                _ => {
-                    return Err(McpError::invalid_params(
-                        "Pass organization_id: you belong to more than one organization. list_organizations shows them.",
-                        None,
-                    ));
-                }
-            }
-        };
+        let organization_id = resolve_publisher_organization_id(
+            &api_client,
+            params.organization_id,
+            "update publisher pricing",
+        )
+        .await?;
 
         // Build the pricing update request
         let body = seren::UpdatePricingRequest {
@@ -16445,6 +16507,7 @@ API endpoint: {endpoint}",
             minimum_balance: params.minimum_balance,
             payment_expiry_minutes: params.payment_expiry_minutes,
             pricing_model: params.pricing_model,
+            usage_pricing: params.usage_pricing,
             // Set defaults for fields not exposed in MCP params
             hourly_rate: None,
             min_display_price: None,
@@ -16455,7 +16518,6 @@ API endpoint: {endpoint}",
             token_exchange_url: None,
             token_response_field: None,
             upstream_cost_unit_price: None,
-            usage_pricing: None,
         };
 
         let result = match api_client
@@ -16465,6 +16527,72 @@ API endpoint: {endpoint}",
             Ok(resp) => resp.into_inner(),
             Err(e) => return Err(seren_error_to_mcp_error(e).await),
         };
+
+        Ok(CallToolResult::success(vec![json_content(&result)?]))
+    }
+
+    #[tool(
+        description = "List the models a pay-per-use API publisher offers. Returns the publisher's models, each with its prices per million tokens (input, output, and optional cached input), its context and output token limits, features, prompt-retention and optional sleep settings, and whether it is live or still being checked. Works with a sign-in or an API key of the organization that owns the publisher (Owner or Admin). Pass organization_id when you belong to more than one organization.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_publisher_models(
+        &self,
+        Parameters(params): Parameters<ListPublisherModelsParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        let slug = params.slug.trim().to_string();
+        validate_slug(&slug, "Publisher slug")?;
+
+        let api_client = self.api_client_with_timeout(&extensions, API_TIMEOUT)?;
+        let organization_id = resolve_publisher_organization_id(
+            &api_client,
+            params.organization_id,
+            "list publisher models",
+        )
+        .await?;
+        let publisher_id =
+            resolve_org_publisher_id_by_slug(&api_client, &organization_id, &slug).await?;
+
+        let result = api_client
+            .get_publisher_models(&organization_id, &publisher_id)
+            .into_mcp_result()
+            .await?
+            .into_inner();
+
+        Ok(CallToolResult::success(vec![json_content(&result)?]))
+    }
+
+    #[tool(
+        description = "Replace the full list of models a pay-per-use API publisher offers. Pass models with each model's prices per million tokens, context and output token limits, features (must include streaming), and prompt-retention and optional sleep settings; any omitted model is removed. Returns the publisher's models, each with its prices per million tokens, its limits, and whether it is live or still being checked. Works with a sign-in or an API key of the organization that owns the publisher (Owner or Admin). Pass organization_id when you belong to more than one organization.",
+        annotations(read_only_hint = false, open_world_hint = false)
+    )]
+    async fn set_publisher_models(
+        &self,
+        Parameters(params): Parameters<SetPublisherModelsParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_writes_allowed(&extensions)?;
+        let slug = params.slug.trim().to_string();
+        validate_slug(&slug, "Publisher slug")?;
+
+        let api_client = self.api_client_with_timeout(&extensions, API_TIMEOUT)?;
+        let organization_id = resolve_publisher_organization_id(
+            &api_client,
+            params.organization_id,
+            "set publisher models",
+        )
+        .await?;
+        let publisher_id =
+            resolve_org_publisher_id_by_slug(&api_client, &organization_id, &slug).await?;
+
+        let body = seren::UpdatePublisherModelsRequest {
+            models: params.models,
+        };
+        let result = api_client
+            .update_publisher_models(&organization_id, &publisher_id, &body)
+            .into_mcp_result()
+            .await?
+            .into_inner();
 
         Ok(CallToolResult::success(vec![json_content(&result)?]))
     }
@@ -38834,6 +38962,7 @@ pub(crate) mod tests {
         assert_eq!(body["payment_expiry_minutes"], 45);
         assert_eq!(body["grace_period_minutes"], 15);
         assert_eq!(body["max_queries_per_minute"], 120);
+        assert!(body.get("usage_pricing").is_none());
     }
 
     #[tokio::test]
@@ -39038,6 +39167,306 @@ pub(crate) mod tests {
             .map(|request| request.url.path())
             .collect();
         assert_eq!(put_paths, vec![second_pricing_path.as_str()]);
+    }
+
+    #[tokio::test]
+    async fn publisher_models_tools_and_usage_pricing_send_documented_requests() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let organization_id = Uuid::from_u128(0x349a);
+        let publisher_id = Uuid::from_u128(0x349b);
+        let asset_id = Uuid::from_u128(0x349c);
+        let proxy = MockServer::start().await;
+
+        let org_publisher = serde_json::json!({
+            "id": publisher_id,
+            "name": "Example Models",
+            "slug": "example-models",
+            "categories": [],
+            "capabilities": [],
+            "use_cases": [],
+            "publisher_type": "organization",
+            "wallet_address": "0x1111111111111111111111111111111111111111",
+            "wallet_network_id": "eip155:8453",
+            "publisher_category": "integration",
+            "billing_model": "pay_per_use",
+            "gateway_fee_percent": "0",
+            "auth_type": "static",
+            "allowed_passthrough_headers": [],
+            "passthrough_header_rewrite": {},
+            "forward_caller_identity": false,
+            "request_content_type": "application/json",
+            "upstream_headers": {},
+            "ownership_tracking_enabled": false,
+            "undocumented_endpoint_policy": "default_deny",
+            "is_active": false,
+            "is_verified": false,
+            "total_queries": 0,
+            "unique_agents_served": 0,
+            "total_revenue_atomic": 0,
+            "created_at": "2026-12-22T00:00:00Z",
+            "updated_at": "2026-12-22T00:00:00Z",
+            "requires_user_oauth": false
+        });
+        let mut store_publisher = serde_json::json!({ "data": org_publisher.clone() });
+        store_publisher["data"]["is_active"] = serde_json::json!(true);
+        store_publisher["data"]["pricing"] = serde_json::json!([{
+            "asset_id": asset_id,
+            "pricing_model": "per_request",
+            "base_price_per_1000_rows": "0",
+            "markup_multiplier": "1",
+            "min_charge": "0",
+            "payment_expiry_minutes": 30,
+            "prepaid_enabled": true,
+            "onchain_enabled": false,
+            "minimum_balance": "0",
+            "low_balance_threshold": "0",
+            "upstream_cost_unit_price": "0"
+        }]);
+
+        let listed_entry = serde_json::json!({
+            "model": "example-small",
+            "upstream_model": "upstream-small",
+            "input_price_per_mtok": "0.40",
+            "output_price_per_mtok": "1.20",
+            "cached_input_price_per_mtok": "0.10",
+            "context_length": 131072,
+            "max_output_tokens": 16384,
+            "features": ["streaming", "tools"],
+            "retains_prompts": false,
+            "sleep": {
+                "idle_window_seconds": 300,
+                "startup_seconds": 45
+            }
+        });
+        let updated_entry = serde_json::json!({
+            "model": "example-large",
+            "upstream_model": "upstream-large",
+            "input_price_per_mtok": "1.50",
+            "output_price_per_mtok": "4.50",
+            "context_length": 262144,
+            "max_output_tokens": 32768,
+            "features": ["streaming", "tools", "reasoning"],
+            "retains_prompts": false
+        });
+        let listed_response = serde_json::json!({
+            "data": {
+                "models": [{
+                    "entry": listed_entry,
+                    "live": true,
+                    "check": {
+                        "status": "passed",
+                        "checked_at": "2026-12-22T01:00:00Z"
+                    }
+                }]
+            }
+        });
+        let updated_response = serde_json::json!({
+            "data": {
+                "models": [{
+                    "entry": updated_entry.clone(),
+                    "live": false,
+                    "check": {
+                        "status": "pending"
+                    }
+                }]
+            }
+        });
+        let usage_pricing = serde_json::json!([{
+            "model": "example-audio",
+            "unit": "audio_seconds",
+            "upstream_price_per_unit": "0.0001",
+            "minimum_charge": "0.001",
+            "reserve_max_charge": "0.05"
+        }]);
+
+        Mock::given(method("GET"))
+            .and(path("/organizations"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": [{
+                    "id": organization_id,
+                    "name": "Example Org",
+                    "slug": "example-org",
+                    "created_by": Uuid::from_u128(0x349d),
+                    "is_personal": false,
+                    "created_at": "2026-12-22T00:00:00Z",
+                    "updated_at": "2026-12-22T00:00:00Z"
+                }]
+            })))
+            .mount(&proxy)
+            .await;
+        let org_publishers_path = format!("/organizations/{organization_id}/publishers");
+        Mock::given(method("GET"))
+            .and(path(org_publishers_path.as_str()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": [org_publisher]
+            })))
+            .mount(&proxy)
+            .await;
+        let models_path =
+            format!("/organizations/{organization_id}/publishers/{publisher_id}/models");
+        Mock::given(method("GET"))
+            .and(path(models_path.as_str()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listed_response.clone()))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path(models_path.as_str()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(updated_response.clone()))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/publishers/example-models"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(store_publisher))
+            .mount(&proxy)
+            .await;
+        let pricing_path =
+            format!("/organizations/{organization_id}/publishers/{publisher_id}/pricing");
+        Mock::given(method("PUT"))
+            .and(path(pricing_path.as_str()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": {
+                    "asset_id": asset_id,
+                    "pricing_model": "per_request",
+                    "base_price_per_1000_rows": "0",
+                    "markup_multiplier": "1.2",
+                    "min_charge": "0",
+                    "payment_expiry_minutes": 30,
+                    "prepaid_enabled": true,
+                    "onchain_enabled": false,
+                    "minimum_balance": "0",
+                    "low_balance_threshold": "0",
+                    "upstream_cost_unit_price": "0",
+                    "usage_pricing": usage_pricing.clone()
+                }
+            })))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+
+        let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+
+        let tools = server.tool_router.list_all();
+        let list_tool = tools
+            .iter()
+            .find(|tool| tool.name == "list_publisher_models")
+            .expect("list_publisher_models tool is registered");
+        assert_eq!(
+            list_tool
+                .annotations
+                .as_ref()
+                .and_then(|a| a.read_only_hint),
+            Some(true)
+        );
+        let set_tool = tools
+            .iter()
+            .find(|tool| tool.name == "set_publisher_models")
+            .expect("set_publisher_models tool is registered");
+        assert_eq!(
+            set_tool.annotations.as_ref().and_then(|a| a.read_only_hint),
+            Some(false)
+        );
+
+        let read_only_err = server
+            .set_publisher_models(
+                Parameters(
+                    serde_json::from_value(serde_json::json!({
+                        "slug": "example-models",
+                        "organization_id": organization_id,
+                        "models": [updated_entry.clone()]
+                    }))
+                    .expect("set_publisher_models params"),
+                ),
+                extensions_with_headers(&[("x-read-only", "true")]),
+            )
+            .await
+            .expect_err("set_publisher_models refuses read-only mode before network");
+        assert!(
+            read_only_err.message.to_lowercase().contains("read-only"),
+            "unexpected read-only error: {}",
+            read_only_err.message
+        );
+        assert!(proxy.received_requests().await.unwrap().is_empty());
+
+        let list_result = server
+            .list_publisher_models(
+                Parameters(
+                    serde_json::from_value(serde_json::json!({
+                        "slug": "example-models"
+                    }))
+                    .expect("list_publisher_models params"),
+                ),
+                extensions_with_headers(&[]),
+            )
+            .await
+            .expect("list_publisher_models returns the publisher's models");
+        let list_body: serde_json::Value =
+            serde_json::from_str(&list_result.content[0].as_text().unwrap().text).unwrap();
+        assert_eq!(list_body, listed_response);
+
+        let set_result = server
+            .set_publisher_models(
+                Parameters(
+                    serde_json::from_value(serde_json::json!({
+                        "slug": "example-models",
+                        "organization_id": organization_id,
+                        "models": [updated_entry.clone()]
+                    }))
+                    .expect("set_publisher_models params"),
+                ),
+                extensions_with_headers(&[]),
+            )
+            .await
+            .expect("set_publisher_models saves the publisher's models");
+        let set_body: serde_json::Value =
+            serde_json::from_str(&set_result.content[0].as_text().unwrap().text).unwrap();
+        assert_eq!(set_body, updated_response);
+
+        let pricing_result = server
+            .update_publisher_pricing(
+                Parameters(
+                    serde_json::from_value(serde_json::json!({
+                        "slug": "example-models",
+                        "organization_id": organization_id,
+                        "markup_multiplier": "1.2",
+                        "usage_pricing": usage_pricing.clone()
+                    }))
+                    .expect("update_publisher_pricing params with usage_pricing"),
+                ),
+                extensions_with_headers(&[]),
+            )
+            .await
+            .expect("update_publisher_pricing sends usage_pricing");
+        let pricing_body: serde_json::Value =
+            serde_json::from_str(&pricing_result.content[0].as_text().unwrap().text).unwrap();
+        assert_eq!(pricing_body["data"]["usage_pricing"], usage_pricing);
+
+        let requests = proxy.received_requests().await.unwrap();
+        let models_put = requests
+            .iter()
+            .find(|request| {
+                request.method.as_str() == "PUT" && request.url.path() == models_path.as_str()
+            })
+            .expect("set_publisher_models sends PUT to models route");
+        assert_eq!(
+            models_put
+                .body_json::<serde_json::Value>()
+                .expect("JSON models body"),
+            serde_json::json!({ "models": [updated_entry] })
+        );
+
+        let pricing_put = requests
+            .iter()
+            .find(|request| {
+                request.method.as_str() == "PUT" && request.url.path() == pricing_path.as_str()
+            })
+            .expect("update_publisher_pricing sends PUT to pricing route");
+        let sent_pricing: serde_json::Value = pricing_put.body_json().expect("JSON pricing body");
+        assert_eq!(sent_pricing["asset_id"], asset_id.to_string());
+        assert_eq!(sent_pricing["usage_pricing"], usage_pricing);
     }
 
     #[tokio::test]

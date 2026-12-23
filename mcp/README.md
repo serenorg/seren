@@ -33,11 +33,13 @@ These read-only tools require the selling organization's Owner or Admin.
 
 Omit `wallet_address` and `wallet_network_id` from `create_publisher` to be paid in SerenBucks only. Provide both fields together to receive on-chain payments; on-chain payment stays off until you add a wallet with `update_publisher`.
 
-Alongside `create_publisher`, `update_publisher`, `update_publisher_pricing`, and `upload_publisher_logo`, organizations can list, delete, and inspect earnings for their own publishers:
+Alongside `create_publisher`, `update_publisher`, `update_publisher_pricing`, and `upload_publisher_logo`, organizations can list, delete, configure models for, and inspect earnings for their own publishers:
 
 | Tool | Purpose |
 |------|---------|
 | `list_organization_publishers` | List the publishers your organization owns, active or switched off, with their slugs, prices and endpoints |
+| `list_publisher_models` | List the models one of your organization's pay-per-use API publishers offers, with prices per million tokens, limits, features, and whether each model is live or still being checked |
+| `set_publisher_models` | Replace the full list of models and per-token prices offered by one of your organization's pay-per-use API publishers (blocked in read-only mode) |
 | `delete_publisher` | Delete one of your organization's publishers (blocked in read-only mode; confirm with your user first or pause with `update_publisher` `is_active: false`) |
 | `get_publisher_earnings` | Read what one of your organization's publishers has earned from calls, per asset (separate from Employee earnings in `get_organization_earnings`) |
 
