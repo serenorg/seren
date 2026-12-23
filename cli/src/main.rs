@@ -8766,7 +8766,8 @@ async fn main() -> anyhow::Result<()> {
                     organization_id,
                     &slug,
                     &seren::SetManagedAgentTemplateModel {
-                        model_id,
+                        model_id: Some(model_id),
+                        seren_models: None,
                         fallback_models,
                         reasoning_effort: None,
                         release_note: release_note

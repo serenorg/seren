@@ -3399,6 +3399,9 @@ pub struct UpdateSerenAgentTemplateModelParams {
     pub organization_id: Uuid,
     /// The Employee template's slug.
     pub slug: String,
+    /// Either `model_id` (a Seren Private Model, with optional `fallback_models`)
+    /// or `seren_models` (`{model_id, model_provider}`: a Seren Models model,
+    /// optionally held to one listed provider).
     pub request: seren::SetManagedAgentTemplateModel,
 }
 
@@ -19534,7 +19537,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Read the Seren Private Model an Employee's hires run, its display name, its ordered backup models and the Employee's current revision. Requires the publishing organization's Owner.",
+        description = "Read the model an Employee's hires run (a Seren Private Model, or a Seren Models model with the provider it is held to as model_provider when one is set), its display name, its ordered backup models and the Employee's current revision. Requires the publishing organization's Owner.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn get_seren_agent_template_model(
@@ -19553,7 +19556,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Switch the Seren Private Model an Employee's hires run, and its ordered backup models, without a new release, after user authorization. Records the Employee's next revision and shows Employers the Owner's release_note or a note describing the change; existing hires take it under their Employers' update settings, now when rollout is true. Sending the current models again changes nothing. Requires the publishing organization's Owner.",
+        description = "Switch the model an Employee's hires run without a new release, after user authorization. Send request.model_id with optional fallback_models for a Seren Private Model, or request.seren_models {model_id, model_provider} for a Seren Models model the hires run alone, optionally held to one of its listed providers; send one or the other. Records the Employee's next revision and shows Employers the Owner's release_note or a note describing the change; existing hires take it under their Employers' update settings, now when rollout is true. Sending the current models again changes nothing. Requires the publishing organization's Owner.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -33200,6 +33203,91 @@ pub(crate) mod tests {
             .await
             .unwrap();
         assert_eq!(template_catalog_result_json(result), response);
+    }
+
+    #[tokio::test]
+    async fn update_seren_agent_template_model_sends_seren_models_provider() {
+        use wiremock::matchers::{body_json, header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let organization_id = Uuid::new_v4();
+        let proxy = MockServer::start().await;
+        let request = serde_json::json!({
+            "seren_models": {
+                "model_id": "moonshotai/kimi-k2",
+                "model_provider": "groq"
+            }
+        });
+        let model = serde_json::json!({
+            "revision": 4,
+            "model_id": "moonshotai/kimi-k2",
+            "model_name": "Kimi K2",
+            "model_provider": "groq",
+            "fallback_models": []
+        });
+        let mut change = model.clone();
+        change["revision_added"] = serde_json::json!(true);
+        let change = serde_json::json!({ "data": change });
+        let model = serde_json::json!({ "data": model });
+        let model_path = format!("/organizations/{organization_id}/templates/anya/model");
+        Mock::given(method("PUT"))
+            .and(path(model_path.clone()))
+            .and(header("authorization", "Bearer test-key"))
+            .and(body_json(&request))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&change))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(model_path))
+            .and(header("authorization", "Bearer test-key"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&model))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+
+        let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+        let params = || UpdateSerenAgentTemplateModelParams {
+            organization_id,
+            slug: "anya".into(),
+            request: serde_json::from_value(request.clone()).unwrap(),
+        };
+        let agent_extensions = extensions_with_headers_and_auth_context(
+            &[],
+            crate::SerenRequestAuthContext {
+                user_id: Uuid::new_v4(),
+                email: None,
+                credential: crate::SerenRequestCredential::AgentApiKey {
+                    api_key_id: None,
+                    agent_identity_id: Some(Uuid::new_v4()),
+                },
+            },
+        );
+        assert!(
+            server
+                .update_seren_agent_template_model(Parameters(params()), agent_extensions)
+                .await
+                .is_err()
+        );
+        let result = server
+            .update_seren_agent_template_model(Parameters(params()), extensions_with_headers(&[]))
+            .await
+            .unwrap();
+        assert!(!result.is_error.unwrap_or(false));
+        assert_eq!(template_catalog_result_json(result), change);
+        let result = server
+            .get_seren_agent_template_model(
+                Parameters(OwnerTemplateModelParams {
+                    organization_id,
+                    slug: "anya".into(),
+                }),
+                extensions_with_headers(&[]),
+            )
+            .await
+            .unwrap();
+        assert!(!result.is_error.unwrap_or(false));
+        assert_eq!(template_catalog_result_json(result), model);
+        proxy.verify().await;
     }
 
     #[tokio::test]

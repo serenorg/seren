@@ -1105,9 +1105,14 @@ fn llm_connection_label(connection: Option<&seren::ManagedAgentTemplateLlmConnec
                 owner_model_fallback_label(fallback)
             )
         }
-        Some(seren::ManagedAgentTemplateLlmConnection::SerenModels { model_id }) => {
-            format!("Seren Models ({model_id})")
-        }
+        Some(seren::ManagedAgentTemplateLlmConnection::SerenModels {
+            model_id,
+            model_provider: None,
+        }) => format!("Seren Models ({model_id})"),
+        Some(seren::ManagedAgentTemplateLlmConnection::SerenModels {
+            model_id,
+            model_provider: Some(model_provider),
+        }) => format!("Seren Models ({model_id} on {model_provider})"),
     }
 }
 
