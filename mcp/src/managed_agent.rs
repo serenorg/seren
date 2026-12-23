@@ -462,25 +462,46 @@ impl ManagedAgentMcpServer {
         self.send(self.http.post(url).json(&payload), bearer).await
     }
 
-    /// The listed managed agent at this address.
+    /// The current public address and the immutable template address name the same listing.
+    /// A catalog collision must never route a request to an arbitrary Employee.
     async fn listing(&self, page_slug: &str, bearer: &str) -> Result<Value, McpError> {
+        let started = std::time::Instant::now();
         let catalog = self
             .get_json(&format!("{AGENT_PUBLISHER}/templates"), bearer)
             .await?;
-        catalog
+        let mut matches = catalog
             .get("data")
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
-            .find(|listing| {
+            .filter(|listing| {
+                listing.get("slug").and_then(Value::as_str) == Some(page_slug)
+                    || listing.get("page_slug").and_then(Value::as_str) == Some(page_slug)
+            });
+        let (result, outcome) = match matches.next() {
+            None => (Err(no_managed_agent()), "missing"),
+            Some(_) if matches.next().is_some() => (Err(no_managed_agent()), "ambiguous"),
+            Some(listing) => {
+                let slug = Self::template_slug(listing)?;
                 let address = listing
                     .get("page_slug")
                     .and_then(Value::as_str)
-                    .or_else(|| listing.get("slug").and_then(Value::as_str));
-                address == Some(page_slug)
-            })
-            .cloned()
-            .ok_or_else(no_managed_agent)
+                    .unwrap_or(slug);
+                let outcome = if address == page_slug {
+                    "canonical"
+                } else {
+                    "original"
+                };
+                (Ok(listing.clone()), outcome)
+            }
+        };
+        tracing::info!(
+            event = "managed_agent_address_lookup",
+            outcome,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "Resolved managed agent address"
+        );
+        result
     }
 
     fn template_slug(listing: &Value) -> Result<&str, McpError> {
@@ -1189,7 +1210,9 @@ mod tests {
         use wiremock::matchers::header;
 
         let core = MockServer::start().await;
-        catalog(&core, &listing()).await;
+        let mut renamed = listing();
+        renamed["page_slug"] = json!("sample-current");
+        catalog(&core, &renamed).await;
         let user_id = Uuid::new_v4();
         for kind in ["page_view", "hire_click"] {
             Mock::given(method("POST"))
