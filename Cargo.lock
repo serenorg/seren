@@ -6042,7 +6042,7 @@ dependencies = [
 
 [[package]]
 name = "seren-cli"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -6081,7 +6081,7 @@ dependencies = [
 
 [[package]]
 name = "seren-mcp"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "aes-gcm",
  "alloy",
@@ -6153,7 +6153,7 @@ dependencies = [
 
 [[package]]
 name = "seren-sdk"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "anyhow",
  "base62",

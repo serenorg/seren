@@ -2,6 +2,36 @@
 
 Changes to Seren are documented in this file.
 
+## [0.21.0] - 2026-12-23
+
+### Added
+
+- MCP `list_publisher_models` and `set_publisher_models` let an organization read and replace the models its pay-per-use API publisher offers, with each model's prices per million tokens, token limits, features, and whether it is live or still being checked.
+- MCP `update_publisher_pricing` can select a publisher's pricing model and set model-specific usage prices with `pricing_model` and `usage_pricing`.
+- MCP `update_seren_agent_template_model` can put an Employee's hires on a Seren Models model, optionally held to one of its listed providers, with `seren_models` and `model_provider`. `get_seren_agent_template_model` reports the provider when one is set.
+- MCP `create_seren_agent_template_draft` creates an unpublished draft Employee, `check_seren_agent_template_bundle` checks an uploaded bundle against the release rules without publishing it, and `generate_seren_agent_template_avatar` generates an Employee's full-length picture or a new look.
+- MCP `list_seren_agent_template_files` and `get_seren_agent_template_file` let an Owner read the files and release settings of their own Employee.
+- MCP `create_seren_agent_build_order`, `get_seren_agent_build_order`, and `request_seren_agent_build_refund` let an organization pay Seren to build an Employee, follow the build, and request a refund. `transfer_seren_agent_template` offers an Employee to another organization.
+- The hosted Employee MCP server returns pictures in an Employee's reply as image content when they come from an approved picture host.
+- An Employee's profile accepts a `standing_reminder` of up to 300 characters through MCP `update_seren_agent_template_profile`, the CLI profile request file, and the Rust SDK.
+
+### Changed
+
+- A publisher no longer needs a wallet. Omit `wallet_address` and `wallet_network_id` from MCP `create_publisher` or `seren agent create-publisher` to be paid in SerenBucks only, or provide both together to receive on-chain payments.
+- **Breaking:** Rust SDK `CreatePublisherRequest::wallet_address` and `wallet_network_id` are now optional. Wrap existing values in `Some`.
+- **Breaking:** Rust SDK `SetManagedAgentTemplateModel::model_id` is now optional and the request gains `seren_models`; `ManagedAgentTemplateLlmConnection::SerenModels` gains `model_provider`. Wrap an existing model ID in `Some`, set `seren_models` to `None`, and add `model_provider` to matches on the variant.
+- **Breaking:** Rust SDK `Client::list_organization_managed_agent_templates` takes `include_drafts` and `include_archived`. Pass `None` for both to keep the earlier listing.
+- **Breaking:** Rust SDK `Client::export_seller_analytics` takes the `ExportSellerAnalyticsReport` enum by value instead of a `SellerExportReport` reference. Replace report names with the `Visits`, `Statement`, and `Customers` variants.
+- **Breaking:** Rust SDK `TemplateAccessChange::BrowserChanged` carries optional `before` and `after` settings because an Employee can be released without a browser, and `HeldReleaseReason` gains `SourceProposal`. Handle absent browser settings and add the variant to exhaustive matches.
+- **Breaking:** Rust SDK `PublishManagedAgentTemplateReleaseRequest` gains `base_revision`, both `CreateManagedAgentReleaseSourceRequest` variants gain `files_withheld_templates`, `proposes_only_templates`, and `first_release_approved_templates`, `CreateOAuthProviderRequest` gains `userinfo_name_path`, and `UserOAuthConnectionResponse` gains `account_name`. Add these fields where the types are built field by field.
+
+### Fixed
+
+- MCP `list_organization_seren_agent_templates` includes an Owner's unlisted drafts, with each Employee's listing preference, review state, and any rejection reason.
+- MCP `generate_seren_agent_template_avatar` waits for picture generation to finish instead of timing out early.
+- The Rust SDK builds for WebAssembly again.
+- The Rust SDK preserves an Employee deployment's guardrails and the latest run codes in an Owner's problem list.
+
 ## [0.20.0] - 2026-12-02
 
 ### Added
