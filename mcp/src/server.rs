@@ -17996,7 +17996,7 @@ API endpoint: {endpoint}",
     ) -> Result<CallToolResult, McpError> {
         let listings = self
             .api_client(&extensions)?
-            .seren_agent_list_managed_agent_templates()
+            .seren_agent_list_managed_agent_templates(None, None, None)
             .into_mcp_result()
             .await?
             .into_inner()
@@ -18028,7 +18028,7 @@ API endpoint: {endpoint}",
         // Core serves no public per-slug read, so pick the listing from the catalog.
         let listing = self
             .api_client(&extensions)?
-            .seren_agent_list_managed_agent_templates()
+            .seren_agent_list_managed_agent_templates(None, None, None)
             .into_mcp_result()
             .await?
             .into_inner()
@@ -19129,7 +19129,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Change only supplied Employee catalog profile fields. Omission preserves a field, null clears text, and an empty list clears that list. standing_reminder is publisher-supplied plain text of 1-300 Unicode characters without controls or line separators; omit it to keep it or send null to clear it. Requires a nonempty request and a built-in Owner with an unrestricted credential of the publishing organization. Set display_name (1-255 characters, never null) to rename the Employee; its address never changes. A rename costs $1.00 in SerenBucks from the caller's own wallet, which bonus SerenBucks can pay, and an unchanged name is free. The old name is retired: no Owner can choose it again for any Employee. Confirm the new name and the charge with your user before renaming. Seren refuses a retired name with managed_agent_template_name_retired and a wallet that can't cover the rename with InsufficientPaymentBalance; report those refusals as they are. A successful rename returns rename with the previous name and the charge. Use upload_seren_agent_template_avatar to upload or replace the picture and delete_seren_agent_template_avatar to remove it.",
+        description = "Change only supplied Employee catalog profile fields. Omission preserves a field, null clears text (including job_title, specialty, tagline, description, and standing_reminder), and an empty list clears that list. specialty is a shared specialty group of 1-60 single-line characters; omit it to keep it or send null to clear it. standing_reminder is publisher-supplied plain text of 1-300 Unicode characters without controls or line separators; omit it to keep it or send null to clear it. Requires a nonempty request and a built-in Owner with an unrestricted credential of the publishing organization. Set display_name (1-255 characters, never null) to rename the Employee; its address never changes. A rename costs $1.00 in SerenBucks from the caller's own wallet, which bonus SerenBucks can pay, and an unchanged name is free. The old name is retired: no Owner can choose it again for any Employee. Confirm the new name and the charge with your user before renaming. Seren refuses a retired name with managed_agent_template_name_retired and a wallet that can't cover the rename with InsufficientPaymentBalance; report those refusals as they are. A successful rename returns rename with the previous name and the charge. Use upload_seren_agent_template_avatar to upload or replace the picture and delete_seren_agent_template_avatar to remove it.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,

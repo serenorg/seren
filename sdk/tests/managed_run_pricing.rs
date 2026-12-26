@@ -118,7 +118,7 @@ async fn managed_pricing_success_bodies_preserve_fee_and_cost_contracts() {
         assert_prices(&list["data"][0]["run_kinds"], &run_kinds);
         assert_prices(&list["data"][0]["spend_limits"]["run_kinds"], &run_kinds);
         let templates = client
-            .seren_agent_list_managed_agent_templates()
+            .seren_agent_list_managed_agent_templates(None, None, None)
             .await
             .unwrap()
             .into_inner();

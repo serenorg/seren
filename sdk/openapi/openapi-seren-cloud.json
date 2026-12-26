@@ -11030,6 +11030,13 @@
             },
             "description": "Native tool families the trusted runtime runs itself. Only a hired\ncopy of a template that declares them carries any."
           },
+          "operation_scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublisherOperationScope"
+            },
+            "description": "Declared operation uses. These declarations do not grant acquisition authority."
+          },
           "realtime_sessions": {
             "oneOf": [
               {
@@ -29048,7 +29055,14 @@
             "properties": {
               "model_id": {
                 "type": "string",
-                "description": "Model from the Seren Models list a managed agent may pin, exact and lowercase."
+                "description": "Model from the Seren Models list, exact as listed."
+              },
+              "model_provider": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Provider tag from the model's list entry. When set, every model call\ngoes to this provider only. Omit to let any listed provider serve it."
               },
               "provider": {
                 "type": "string",
@@ -32550,6 +32564,50 @@
           "share",
           "outside_send",
           "payment"
+        ]
+      },
+      "PublisherOperationScope": {
+        "type": "object",
+        "description": "Core checks these pointers against the actual publisher request envelope.",
+        "required": [
+          "publisher_slug",
+          "operation_id",
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/PublisherOperationUse"
+          },
+          "operation_id": {
+            "type": "string"
+          },
+          "publisher_slug": {
+            "type": "string"
+          },
+          "recipients_pointer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "JSON pointer to the complete array of recipient email addresses."
+          },
+          "targeting_criteria_pointer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "JSON pointer under `/body` or `/query` to the exact approved targeting criteria."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PublisherOperationUse": {
+        "type": "string",
+        "description": "Whether an operation is ordinary work or acquires customer information.",
+        "enum": [
+          "ordinary",
+          "customer_sourcing",
+          "paid_enrichment"
         ]
       },
       "QueuePhase": {
