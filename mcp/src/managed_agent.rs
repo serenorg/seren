@@ -190,14 +190,32 @@ struct MessagePage {
 #[derive(Deserialize)]
 #[serde(tag = "charge", rename_all = "snake_case")]
 enum RunPrice {
-    Fee { name: String, amount: RunFee },
-    Cost,
+    Fee {
+        name: String,
+        amount: RunFee,
+        #[serde(default)]
+        order_fee: Option<RunOrderFee>,
+    },
+    Cost {
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        order_fee: Option<RunOrderFee>,
+    },
 }
 
 #[derive(Deserialize)]
 struct RunFee {
     atomic: i64,
     percent: Option<i32>,
+}
+
+#[derive(Deserialize)]
+struct RunOrderFee {
+    #[serde(default)]
+    fixed_atomic: Option<i64>,
+    #[serde(default)]
+    basis_points: Option<i32>,
 }
 
 /// The page slug when `path` is a single-segment managed agent address.
@@ -298,6 +316,36 @@ fn object_schema(value: Value) -> Arc<JsonObject> {
     })
 }
 
+fn format_basis_points(basis_points: u32) -> String {
+    let whole = basis_points / 100;
+    let frac = basis_points % 100;
+    if frac == 0 {
+        format!("{whole}%")
+    } else if frac.is_multiple_of(10) {
+        format!("{whole}.{}%", frac / 10)
+    } else {
+        format!("{whole}.{frac:02}%")
+    }
+}
+
+fn format_order_fee(order_fee: &RunOrderFee) -> Option<String> {
+    let fixed = order_fee
+        .fixed_atomic
+        .filter(|&atomic| atomic > 0)
+        .map(|atomic| format!("${}", crate::money::format_usd_micros(atomic)));
+    let percent = order_fee
+        .basis_points
+        .and_then(|bps| u32::try_from(bps).ok())
+        .filter(|&bps| bps > 0)
+        .map(|bps| format!("{} of USD order total", format_basis_points(bps)));
+    match (fixed, percent) {
+        (Some(fixed), Some(percent)) => Some(format!("{fixed} + {percent} per order")),
+        (Some(fixed), None) => Some(format!("{fixed} per order")),
+        (None, Some(percent)) => Some(format!("{percent} per order")),
+        (None, None) => None,
+    }
+}
+
 /// The text a caller sees before hiring a managed agent.
 pub(crate) fn not_hired_text(listing: &Value) -> String {
     let name = listing
@@ -326,17 +374,30 @@ pub(crate) fn not_hired_text(listing: &Value) -> String {
         .flatten()
         .filter_map(|kind| serde_json::from_value::<RunPrice>(kind.clone()).ok())
         .filter_map(|kind| match kind {
-            RunPrice::Fee { name, amount } => {
-                let price = match amount.percent {
+            RunPrice::Fee {
+                name,
+                amount,
+                order_fee,
+            } => {
+                let task_price = match amount.percent {
                     Some(percent) => format!("{percent}% of recorded running cost"),
                     None => format!(
                         "${} per task",
                         crate::money::format_usd_micros(amount.atomic)
                     ),
                 };
-                Some(format!("{name}: {price}"))
+                match order_fee.as_ref().and_then(format_order_fee) {
+                    Some(order_price) => Some(format!("{name}: {task_price}, plus {order_price}")),
+                    None => Some(format!("{name}: {task_price}")),
+                }
             }
-            RunPrice::Cost => None,
+            RunPrice::Cost { name, order_fee } => {
+                let order_price = order_fee.as_ref().and_then(format_order_fee)?;
+                match name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+                    Some(name) => Some(format!("{name}: {order_price}")),
+                    None => Some(order_price),
+                }
+            }
         })
         .collect();
     let fees = if fees.is_empty() {
@@ -1436,7 +1497,15 @@ mod tests {
     #[tokio::test]
     async fn no_hires_returns_price_information_without_starting_work() {
         let core = MockServer::start().await;
-        catalog(&core, &listing()).await;
+        let mut listing = listing();
+        listing["run_kinds"] = json!([
+            {
+                "charge": "cost",
+                "name": "Shopping",
+                "order_fee": {"fixed_atomic": 300000, "basis_points": 250}
+            }
+        ]);
+        catalog(&core, &listing).await;
         mount_hires(&core, &[]).await;
         let server = ManagedAgentMcpServer::new(&core.uri(), reqwest::Client::new());
         let response = server
@@ -1447,7 +1516,18 @@ mod tests {
             )
             .await
             .unwrap();
-        assert!(response_text(response).starts_with("You haven't hired Alina Golub."));
+        let text = response_text(response);
+        assert!(text.starts_with("You haven't hired Alina Golub."));
+        assert!(text.contains("Shopping: $0.300000 + 2.5% of USD order total per order"));
+        let hire_response = server
+            .dispatch_tool(
+                HIRE,
+                arguments(json!({"confirm": false})),
+                &extensions(false),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response_text(hire_response), text);
         assert_no_posts(&core).await;
     }
 
@@ -2298,12 +2378,88 @@ mod tests {
             {"charge": "cost"}
         ]);
         let text = not_hired_text(&listing);
+        assert_eq!(
+            text,
+            "You haven't hired Alina Golub. Running costs and any applicable service fees are charged according to the catalog. Catalog service fees: Research: $0.500000 per task; Analysis: 25% of recorded running cost. Review those prices before approving the hire, then call hire and ask for the task again."
+        );
         assert!(text.contains("Research: $0.500000 per task"));
         assert!(text.contains("Analysis: 25% of recorded running cost"));
         assert!(!text.contains("no fee"));
+
+        let mut unchanged_listing = listing.clone();
+        unchanged_listing["run_kinds"] = json!([
+            {"charge": "fee", "name": "Research", "amount": {"atomic": 500000, "percent": null}, "order_fee": null},
+            {"charge": "fee", "name": "Analysis", "amount": {"atomic": 0, "percent": 25}, "order_fee": {"fixed_atomic": null, "basis_points": null}},
+            {"charge": "cost", "name": "Browse", "order_fee": null},
+            {"charge": "cost", "name": "ZeroOrderFee", "order_fee": {"fixed_atomic": 0, "basis_points": 0}},
+            {"charge": "cost", "name": "NegativeOrderFee", "order_fee": {"fixed_atomic": -10000, "basis_points": -5}}
+        ]);
+        assert_eq!(not_hired_text(&unchanged_listing), text);
+
         listing["catalog"]["hourly_rate_atomic"] = json!(60000);
         let text = not_hired_text(&listing);
         assert!(text.contains("historical average is $0.06 per hour the Employee was hired"));
         assert!(text.contains("not per hour of task work or a guaranteed task price"));
+
+        let mut order_fee_listing = self::listing();
+        order_fee_listing["run_kinds"] = json!([
+            {
+                "charge": "fee",
+                "name": "Quick Buy",
+                "amount": {"atomic": 500000, "percent": null},
+                "order_fee": {"fixed_atomic": 300000}
+            },
+            {
+                "charge": "fee",
+                "name": "Sourcing",
+                "amount": {"atomic": 0, "percent": 25},
+                "order_fee": {"basis_points": 250}
+            },
+            {
+                "charge": "fee",
+                "name": "Concierge",
+                "amount": {"atomic": 1000000, "percent": null},
+                "order_fee": {"fixed_atomic": 250000, "basis_points": 125, "extra_future_field": true}
+            },
+            {
+                "charge": "cost",
+                "name": "Shopping",
+                "order_fee": {"fixed_atomic": 150000}
+            },
+            {
+                "charge": "cost",
+                "name": "Checkout",
+                "order_fee": {"basis_points": 5}
+            },
+            {
+                "charge": "cost",
+                "name": "Wholesale",
+                "order_fee": {"fixed_atomic": 500000, "basis_points": 1000}
+            },
+            {
+                "charge": "cost",
+                "name": "WholePercent",
+                "order_fee": {"basis_points": 100}
+            },
+            {
+                "charge": "cost",
+                "name": "TenthPercent",
+                "order_fee": {"basis_points": 10}
+            },
+            {
+                "charge": "cost",
+                "order_fee": {"basis_points": 1}
+            },
+            {
+                "charge": "cost",
+                "name": "PlainCost"
+            }
+        ]);
+        let order_text = not_hired_text(&order_fee_listing);
+        assert_eq!(
+            order_text,
+            "You haven't hired Alina Golub. Running costs and any applicable service fees are charged according to the catalog. Catalog service fees: Quick Buy: $0.500000 per task, plus $0.300000 per order; Sourcing: 25% of recorded running cost, plus 2.5% of USD order total per order; Concierge: $1.000000 per task, plus $0.250000 + 1.25% of USD order total per order; Shopping: $0.150000 per order; Checkout: 0.05% of USD order total per order; Wholesale: $0.500000 + 10% of USD order total per order; WholePercent: 1% of USD order total per order; TenthPercent: 0.1% of USD order total per order; 0.01% of USD order total per order. Review those prices before approving the hire, then call hire and ask for the task again."
+        );
+        assert!(!order_text.contains("PlainCost"));
     }
 }
