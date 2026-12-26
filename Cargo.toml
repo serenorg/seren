@@ -28,6 +28,7 @@ jiff-sqlx = { version = "1", features = ["postgres"] }
 clap = { version = "4", features = ["derive", "env"] }
 comfy-table = "8"
 colored = "3"
+crc = "3"
 futures = "0.3"
 html-escape = "0.3"
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }

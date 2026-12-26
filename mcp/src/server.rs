@@ -7613,10 +7613,9 @@ fn publisher_call_timed_out_result(
     let timeout_ms = u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX);
     let message = format!(
         concat!(
-            "Publisher '{}' did not answer within {} ms. Seren stopped waiting, ",
-            "but the publisher may still finish this request; a request it completes is billed ",
-            "as a normal call. Retry with a larger timeout_ms (at most {} ms) if the publisher ",
-            "needs longer."
+            "Seren stopped waiting for '{}' after {} ms. If the publisher received the ",
+            "request, it may still finish and be billed. Check the outcome before retrying ",
+            "to avoid duplicate work or charges. The maximum timeout_ms is {}."
         ),
         publisher,
         timeout_ms,
@@ -7636,7 +7635,7 @@ fn publisher_call_timed_out_result(
     )
 }
 
-/// Map a failure reading a successful publisher response body: a timeout is the typed
+/// Map a failure reading a publisher response body: a timeout is the typed
 /// timeout result, anything else stays an internal error.
 fn publisher_body_read_error(
     error: reqwest::Error,
@@ -8751,6 +8750,7 @@ struct CallPublisherErrorContext<'a, T: Serialize> {
     agent_metadata: &'a AgentMetadata,
     return_text: bool,
     timeout: std::time::Duration,
+    deadline: tokio::time::Instant,
 }
 
 fn normalize_api_request_body(
@@ -8804,7 +8804,7 @@ fn call_publisher_body_object_too_large(byte_length: u64) -> McpError {
     )
 }
 
-const MAX_TEMPLATE_AVATAR_OBJECT_BYTES: u64 = 5 * 1024 * 1024;
+const MAX_TEMPLATE_AVATAR_BYTES: u64 = 5 * 1024 * 1024;
 
 fn template_avatar_object_too_large(byte_length: u64) -> McpError {
     McpError::invalid_params(
@@ -8820,7 +8820,10 @@ async fn get_presigned_object_storage_object(
     max_bytes: u64,
     too_large: fn(u64) -> McpError,
 ) -> Result<Vec<u8>, McpError> {
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| McpError::internal_error(e.without_url().to_string(), None))?;
     let mut request = client.get(download_url);
     for (name, value) in download_headers {
         if name.eq_ignore_ascii_case("host") || name.eq_ignore_ascii_case("content-length") {
@@ -14467,16 +14470,34 @@ Examples:
         match tokio::time::timeout_at(deadline, async {
             match operation {
                 PublisherOperation::Database => {
-                    self.call_publisher_database(&params, &extensions, &agent_metadata, return_text)
-                        .await
+                    self.call_publisher_database(
+                        &params,
+                        &extensions,
+                        &agent_metadata,
+                        return_text,
+                        deadline,
+                    )
+                    .await
                 }
                 PublisherOperation::Api => {
-                    self.call_publisher_api(&params, &extensions, &agent_metadata, return_text)
-                        .await
+                    self.call_publisher_api(
+                        &params,
+                        &extensions,
+                        &agent_metadata,
+                        return_text,
+                        deadline,
+                    )
+                    .await
                 }
                 PublisherOperation::McpTool => {
-                    self.call_publisher_mcp_tool(&params, &extensions, &agent_metadata, return_text)
-                        .await
+                    self.call_publisher_mcp_tool(
+                        &params,
+                        &extensions,
+                        &agent_metadata,
+                        return_text,
+                        deadline,
+                    )
+                    .await
                 }
                 PublisherOperation::McpResource => {
                     self.call_publisher_mcp_resource(
@@ -14484,6 +14505,7 @@ Examples:
                         &extensions,
                         &agent_metadata,
                         return_text,
+                        deadline,
                     )
                     .await
                 }
@@ -14504,6 +14526,7 @@ Examples:
         extensions: &Extensions,
         agent_metadata: &AgentMetadata,
         return_text: bool,
+        deadline: tokio::time::Instant,
     ) -> Result<CallToolResult, McpError> {
         let query = params.query.as_ref().ok_or_else(|| {
             McpError::invalid_params(
@@ -14520,6 +14543,11 @@ Examples:
         };
         let publisher_path = format!("/publishers/{}", params.publisher);
 
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return publisher_call_timed_out_result(&params.publisher, timeout);
+        }
+
         // Payment proxy mode
         if let Some(ref x402_payment) = params.x402_payment {
             if return_text {
@@ -14535,7 +14563,7 @@ Examples:
                         x402_payment,
                         agent_metadata,
                         None,
-                        timeout,
+                        remaining,
                     )
                     .await
                 {
@@ -14556,7 +14584,7 @@ Examples:
                         x402_payment,
                         agent_metadata,
                         None,
-                        timeout,
+                        remaining,
                     )
                     .await
                 {
@@ -14575,7 +14603,7 @@ Examples:
                 .execute_publisher_proxy_raw(
                     extensions,
                     agent_metadata,
-                    timeout,
+                    remaining,
                     &reqwest::Method::POST,
                     &publisher_path,
                     Some(&body),
@@ -14604,7 +14632,8 @@ Examples:
                 Err(error) => error,
             }
         } else {
-            match self.api_client_with_timeout_request_id(extensions, timeout, params.request_id) {
+            match self.api_client_with_timeout_request_id(extensions, remaining, params.request_id)
+            {
                 Ok(api_client) => match api_client
                     .publisher_root_handler(&params.publisher, &root_body)
                     .await
@@ -14640,6 +14669,7 @@ Examples:
                 agent_metadata,
                 return_text,
                 timeout,
+                deadline,
             },
         )
         .await
@@ -14667,7 +14697,14 @@ Examples:
         .await?
         .data;
         let object = download.object;
-        let byte_length = u64::try_from(object.byte_length).unwrap_or(0);
+        if object.bucket_slug != bucket_slug || object.object_key != object_key {
+            return Err(McpError::internal_error(
+                "Storage returned a different object than requested",
+                None,
+            ));
+        }
+        let byte_length = u64::try_from(object.byte_length)
+            .map_err(|_| McpError::internal_error("Storage returned a negative size", None))?;
         if byte_length > max_bytes {
             return Err(too_large(byte_length));
         }
@@ -14678,8 +14715,16 @@ Examples:
             too_large,
         )
         .await?;
+        use seren::SerenStorageObjectStorageChecksumAlgorithm as Checksum;
+        let checksum = match object.checksum.algorithm {
+            Checksum::Sha256 => sha256_hex(&bytes),
+            Checksum::Crc32c => format!(
+                "{:08x}",
+                crc::Crc::<u32>::new(&crc::CRC_32_ISCSI).checksum(&bytes)
+            ),
+        };
         if bytes.len() as u64 != byte_length
-            || !sha256_hex(&bytes).eq_ignore_ascii_case(object.checksum.value.trim())
+            || !checksum.eq_ignore_ascii_case(object.checksum.value.trim())
         {
             return Err(McpError::invalid_params(
                 concat!(
@@ -14700,6 +14745,7 @@ Examples:
         extensions: &Extensions,
         agent_metadata: &AgentMetadata,
         return_text: bool,
+        deadline: tokio::time::Instant,
     ) -> Result<CallToolResult, McpError> {
         reject_publisher_dispatch_header(params.headers.as_ref())?;
         let body_count = params.body.is_some() as u8
@@ -14755,8 +14801,6 @@ Examples:
         // Validate the caller's headers before reading any object.
         publisher_headers_with_oauth_connection(request_headers.as_ref(), params.connection_id)?;
         let timeout = publisher_call_timeout(params.timeout_ms, QUERY_TIMEOUT)?;
-        let deadline = tokio::time::Instant::now() + timeout;
-
         let dispatch =
             self.publisher_dispatch_target(extensions, &params.publisher, &publisher_path, None)?;
 
@@ -14954,6 +14998,7 @@ Examples:
                                 agent_metadata,
                                 return_text,
                                 timeout,
+                                deadline,
                             },
                         )
                         .await;
@@ -14978,6 +15023,7 @@ Examples:
         extensions: &Extensions,
         agent_metadata: &AgentMetadata,
         return_text: bool,
+        deadline: tokio::time::Instant,
     ) -> Result<CallToolResult, McpError> {
         let timeout = publisher_call_timeout(params.timeout_ms, API_TIMEOUT)?;
         reject_publisher_dispatch_header(params.headers.as_ref())?;
@@ -15023,6 +15069,11 @@ Examples:
         let dispatch =
             self.publisher_dispatch_target(extensions, &params.publisher, &publisher_path, None)?;
 
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return publisher_call_timed_out_result(&params.publisher, timeout);
+        }
+
         // Payment proxy mode
         if let Some(ref x402_payment) = params.x402_payment {
             if return_text {
@@ -15038,7 +15089,7 @@ Examples:
                         x402_payment,
                         agent_metadata,
                         None,
-                        timeout,
+                        remaining,
                     )
                     .await
                 {
@@ -15059,7 +15110,7 @@ Examples:
                         x402_payment,
                         agent_metadata,
                         None,
-                        timeout,
+                        remaining,
                     )
                     .await
                 {
@@ -15075,7 +15126,7 @@ Examples:
             .execute_publisher_proxy_raw(
                 extensions,
                 agent_metadata,
-                timeout,
+                remaining,
                 &reqwest::Method::POST,
                 &publisher_path,
                 Some(&body),
@@ -15121,7 +15172,12 @@ Examples:
                 if response.status() == reqwest::StatusCode::NOT_FOUND =>
             {
                 let request_id = response_request_id(response.headers());
-                let body_text = response.text().await.unwrap_or_default();
+                let body_text = match response.text().await {
+                    Ok(text) => text,
+                    Err(error) => {
+                        return publisher_body_read_error(error, &params.publisher, timeout);
+                    }
+                };
                 publisher_refusal_result(
                     format!(
                         "Publisher '{}' or tool '{}' not found. Use list_mcp_tools to see available tools.",
@@ -15138,7 +15194,12 @@ Examples:
                 if response.status() == reqwest::StatusCode::BAD_REQUEST =>
             {
                 let request_id = response_request_id(response.headers());
-                let body_text = response.text().await.unwrap_or_default();
+                let body_text = match response.text().await {
+                    Ok(text) => text,
+                    Err(error) => {
+                        return publisher_body_read_error(error, &params.publisher, timeout);
+                    }
+                };
                 let details = publisher_refusal_details(
                     reqwest::StatusCode::BAD_REQUEST,
                     request_id.as_deref(),
@@ -15164,6 +15225,7 @@ Examples:
                         agent_metadata,
                         return_text,
                         timeout,
+                        deadline,
                     },
                 )
                 .await
@@ -15178,6 +15240,7 @@ Examples:
         extensions: &Extensions,
         agent_metadata: &AgentMetadata,
         return_text: bool,
+        deadline: tokio::time::Instant,
     ) -> Result<CallToolResult, McpError> {
         let timeout = publisher_call_timeout(params.timeout_ms, API_TIMEOUT)?;
         reject_publisher_dispatch_header(params.headers.as_ref())?;
@@ -15211,6 +15274,11 @@ Examples:
             Some(&query_string),
         )?;
 
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return publisher_call_timed_out_result(&params.publisher, timeout);
+        }
+
         // Payment proxy mode
         if let Some(ref x402_payment) = params.x402_payment {
             if return_text {
@@ -15226,7 +15294,7 @@ Examples:
                         x402_payment,
                         agent_metadata,
                         Some(&query_string),
-                        timeout,
+                        remaining,
                     )
                     .await
                 {
@@ -15247,7 +15315,7 @@ Examples:
                         x402_payment,
                         agent_metadata,
                         Some(&query_string),
-                        timeout,
+                        remaining,
                     )
                     .await
                 {
@@ -15259,7 +15327,6 @@ Examples:
         }
 
         // Every attempt and backoff shares the same deadline.
-        let deadline = tokio::time::Instant::now() + timeout;
         let mut last_error = None;
         for attempt in 0..=MAX_RETRIES {
             if attempt > 0 {
@@ -15342,7 +15409,16 @@ Examples:
                             if response.status() == reqwest::StatusCode::NOT_FOUND =>
                         {
                             let request_id = response_request_id(response.headers());
-                            let body_text = response.text().await.unwrap_or_default();
+                            let body_text = match response.text().await {
+                                Ok(text) => text,
+                                Err(error) => {
+                                    return publisher_body_read_error(
+                                        error,
+                                        &params.publisher,
+                                        timeout,
+                                    );
+                                }
+                            };
                             return publisher_refusal_result(
                                 format!(
                                     "Publisher '{}' or resource '{}' not found. Use list_mcp_resources to see available resources.",
@@ -15359,7 +15435,16 @@ Examples:
                             if response.status() == reqwest::StatusCode::BAD_REQUEST =>
                         {
                             let request_id = response_request_id(response.headers());
-                            let body_text = response.text().await.unwrap_or_default();
+                            let body_text = match response.text().await {
+                                Ok(text) => text,
+                                Err(error) => {
+                                    return publisher_body_read_error(
+                                        error,
+                                        &params.publisher,
+                                        timeout,
+                                    );
+                                }
+                            };
                             let details = publisher_refusal_details(
                                 reqwest::StatusCode::BAD_REQUEST,
                                 request_id.as_deref(),
@@ -15389,6 +15474,7 @@ Examples:
                                         agent_metadata,
                                         return_text,
                                         timeout,
+                                        deadline,
                                     },
                                 )
                                 .await;
@@ -15476,7 +15562,10 @@ Examples:
             .get("PAYMENT-REQUIRED")
             .and_then(|v| v.to_str().ok())
             .map(|s| s.to_string());
-        let body_text = response.text().await.unwrap_or_default();
+        let body_text = match response.text().await {
+            Ok(text) => text,
+            Err(error) => return publisher_body_read_error(error, ctx.publisher, ctx.timeout),
+        };
         let payload = (body_text.len() <= 65_536)
             .then(|| serde_json::from_str::<serde_json::Value>(&body_text).ok())
             .flatten();
@@ -15500,6 +15589,12 @@ Examples:
                 || (payment_required_header.is_some() && !matching_prepaid_header);
 
             if self.wallet.is_some() && has_x402_option {
+                let remaining = ctx
+                    .deadline
+                    .saturating_duration_since(tokio::time::Instant::now());
+                if remaining.is_zero() {
+                    return publisher_call_timed_out_result(ctx.publisher, ctx.timeout);
+                }
                 if ctx.return_text {
                     let text = match self
                         .execute_x402_roundtrip_text(
@@ -15513,7 +15608,7 @@ Examples:
                             ctx.confirm,
                             ctx.agent_metadata,
                             ctx.query_string,
-                            ctx.timeout,
+                            remaining,
                         )
                         .await
                     {
@@ -15534,7 +15629,7 @@ Examples:
                             ctx.confirm,
                             ctx.agent_metadata,
                             ctx.query_string,
-                            ctx.timeout,
+                            remaining,
                         )
                         .await
                     {
@@ -18832,12 +18927,20 @@ API endpoint: {endpoint}",
         }
         let image = match (params.image_base64.as_deref(), params.image_object.as_ref()) {
             (Some(image_base64), None) => {
-                let image = BASE64
-                    .decode(image_base64.trim())
-                    .map_err(|_| McpError::invalid_params("image_base64 is invalid", None))?;
-                if image.is_empty() {
+                let encoded = image_base64.trim();
+                if encoded.len() as u64 > MAX_TEMPLATE_AVATAR_BYTES.div_ceil(3) * 4 {
                     return Err(McpError::invalid_params(
-                        "image_base64 must decode to a non-empty image",
+                        "image_base64 exceeds 5 MiB decoded",
+                        None,
+                    ));
+                }
+                let image = BASE64
+                    .decode(encoded)
+                    .map_err(|_| McpError::invalid_params("image_base64 is invalid", None))?;
+                // Padding can make a larger file share the maximum encoded length.
+                if image.len() as u64 > MAX_TEMPLATE_AVATAR_BYTES {
+                    return Err(McpError::invalid_params(
+                        "image_base64 exceeds 5 MiB decoded",
                         None,
                     ));
                 }
@@ -18850,7 +18953,7 @@ API endpoint: {endpoint}",
                         &extensions,
                         &image_object.bucket_slug,
                         &image_object.object_key,
-                        MAX_TEMPLATE_AVATAR_OBJECT_BYTES,
+                        MAX_TEMPLATE_AVATAR_BYTES,
                         template_avatar_object_too_large,
                         API_TIMEOUT,
                     )
@@ -18864,6 +18967,12 @@ API endpoint: {endpoint}",
                 ));
             }
         };
+        if image.is_empty() {
+            return Err(McpError::invalid_params(
+                "The picture must not be empty",
+                None,
+            ));
+        }
         let response = self
             .api_client(&extensions)?
             .upload_managed_agent_template_avatar(
@@ -19167,7 +19276,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Change only supplied Employee catalog profile fields. Omission preserves a field, null clears text (including job_title, specialty, tagline, description, and standing_reminder), and an empty list clears that list. specialty is a shared specialty group of 1-60 single-line characters; omit it to keep it or send null to clear it. standing_reminder is publisher-supplied plain text of 1-300 Unicode characters without controls or line separators; omit it to keep it or send null to clear it. Requires a nonempty request and a built-in Owner with an unrestricted credential of the publishing organization. Set display_name (1-255 characters, never null) to rename the Employee; its address never changes. A rename costs $1.00 in SerenBucks from the caller's own wallet, which bonus SerenBucks can pay, and an unchanged name is free. The old name is retired: no Owner can choose it again for any Employee. Confirm the new name and the charge with your user before renaming. Seren refuses a retired name with managed_agent_template_name_retired and a wallet that can't cover the rename with InsufficientPaymentBalance; report those refusals as they are. A successful rename returns rename with the previous name and the charge. Use upload_seren_agent_template_avatar to upload or replace the picture and delete_seren_agent_template_avatar to remove it.",
+        description = "Change only supplied Employee catalog profile fields. Omission preserves a field, null resets nullable settings, and an empty list clears that list. specialty is a shared specialty group of 1-60 single-line characters. standing_reminder is publisher-supplied plain text of 1-300 Unicode characters without controls or line separators; omit it to keep it or send null to clear it. Requires a nonempty request and a built-in Owner with an unrestricted credential of the publishing organization. Set display_name (1-255 characters, never null) to rename the Employee without changing its template slug. Set page_slug separately to change the public page address. A rename costs $1.00 in SerenBucks from the caller's own wallet, which bonus SerenBucks can pay, and an unchanged name is free. The old name is retired: no Owner can choose it again for any Employee. Confirm the new name and the charge with your user before renaming. Seren refuses a retired name with managed_agent_template_name_retired and a wallet that can't cover the rename with InsufficientPaymentBalance; report those refusals as they are. A successful rename returns rename with the previous name and the charge. Use upload_seren_agent_template_avatar to upload or replace the picture and delete_seren_agent_template_avatar to remove it.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -28016,6 +28125,8 @@ pub(crate) mod tests {
                 &extensions_with_headers(&[]),
                 &AgentMetadata::default(),
                 false,
+                tokio::time::Instant::now()
+                    + publisher_call_timeout(params.timeout_ms, API_TIMEOUT).unwrap(),
             )
             .await
             .expect("the header-borne OAuth selector must reach the MCP tool path");
@@ -30732,6 +30843,8 @@ pub(crate) mod tests {
                 &Extensions::default(),
                 &AgentMetadata::default(),
                 false,
+                tokio::time::Instant::now()
+                    + publisher_call_timeout(params.timeout_ms, API_TIMEOUT).unwrap(),
             )
             .await
             .expect_err("unconfigured built-in passwords tool should fail locally");
@@ -30833,6 +30946,8 @@ pub(crate) mod tests {
                 &Extensions::default(),
                 &AgentMetadata::default(),
                 false,
+                tokio::time::Instant::now()
+                    + publisher_call_timeout(params.timeout_ms, API_TIMEOUT).unwrap(),
             )
             .await
             .unwrap_err();
@@ -30885,6 +31000,8 @@ pub(crate) mod tests {
                 &Extensions::default(),
                 &AgentMetadata::default(),
                 false,
+                tokio::time::Instant::now()
+                    + publisher_call_timeout(params.timeout_ms, API_TIMEOUT).unwrap(),
             )
             .await
             .expect_err("invalid passwords gateway URL must fail before network access");
@@ -30930,6 +31047,8 @@ pub(crate) mod tests {
                 &Extensions::default(),
                 &AgentMetadata::default(),
                 false,
+                tokio::time::Instant::now()
+                    + publisher_call_timeout(params.timeout_ms, API_TIMEOUT).unwrap(),
             )
             .await
             .expect_err("vaults_list must reject tool_args before any vault access");
@@ -30971,6 +31090,8 @@ pub(crate) mod tests {
                 &Extensions::default(),
                 &AgentMetadata::default(),
                 false,
+                tokio::time::Instant::now()
+                    + publisher_call_timeout(params.timeout_ms, API_TIMEOUT).unwrap(),
             )
             .await
             .expect_err("item_get must reject missing item_id at decode time");
@@ -35244,6 +35365,8 @@ pub(crate) mod tests {
                     &extensions_with_headers(&[]),
                     &AgentMetadata::default(),
                     return_text,
+                    tokio::time::Instant::now()
+                        + publisher_call_timeout(params.timeout_ms, QUERY_TIMEOUT).unwrap(),
                 )
                 .await;
             assert!(result.is_err() || result.unwrap().is_error == Some(true));
@@ -35283,6 +35406,8 @@ pub(crate) mod tests {
                 &extensions_with_headers(&[]),
                 &AgentMetadata::default(),
                 false,
+                tokio::time::Instant::now()
+                    + publisher_call_timeout(params.timeout_ms, API_TIMEOUT).unwrap(),
             )
             .await;
 
@@ -35322,6 +35447,8 @@ pub(crate) mod tests {
                 &extensions_with_headers(&[]),
                 &AgentMetadata::default(),
                 false,
+                tokio::time::Instant::now()
+                    + publisher_call_timeout(params.timeout_ms, QUERY_TIMEOUT).unwrap(),
             )
             .await;
 
@@ -35374,6 +35501,8 @@ pub(crate) mod tests {
                 &extensions_with_headers(&[]),
                 &AgentMetadata::default(),
                 false,
+                tokio::time::Instant::now()
+                    + publisher_call_timeout(params.timeout_ms, QUERY_TIMEOUT).unwrap(),
             )
             .await
             .unwrap();
@@ -35407,6 +35536,7 @@ pub(crate) mod tests {
         assert_eq!(details["timeout_ms"], timeout_ms);
         let message = details["message"].as_str().unwrap();
         assert!(message.contains("billed"), "{message}");
+        assert!(message.contains("before retrying"), "{message}");
         assert!(!message.contains("Communication Error"), "{message}");
     }
 
@@ -35426,6 +35556,8 @@ pub(crate) mod tests {
                 &extensions_with_headers(&[]),
                 &AgentMetadata::default(),
                 false,
+                tokio::time::Instant::now()
+                    + publisher_call_timeout(params.timeout_ms, QUERY_TIMEOUT).unwrap(),
             )
             .await
             .unwrap();
@@ -35449,6 +35581,8 @@ pub(crate) mod tests {
                     &extensions_with_headers(&[]),
                     &AgentMetadata::default(),
                     return_text,
+                    tokio::time::Instant::now()
+                        + publisher_call_timeout(params.timeout_ms, QUERY_TIMEOUT).unwrap(),
                 )
                 .await
                 .expect("a timeout is a tool result, not a protocol error");
@@ -35472,6 +35606,8 @@ pub(crate) mod tests {
                 &extensions_with_headers(&[]),
                 &AgentMetadata::default(),
                 false,
+                tokio::time::Instant::now()
+                    + publisher_call_timeout(params.timeout_ms, QUERY_TIMEOUT).unwrap(),
             )
             .await
             .unwrap();
@@ -35494,6 +35630,8 @@ pub(crate) mod tests {
                 &extensions_with_headers(&[]),
                 &AgentMetadata::default(),
                 false,
+                tokio::time::Instant::now()
+                    + publisher_call_timeout(params.timeout_ms, API_TIMEOUT).unwrap(),
             )
             .await
             .unwrap();
@@ -35743,6 +35881,8 @@ pub(crate) mod tests {
                 &extensions_with_headers(&[]),
                 &AgentMetadata::default(),
                 false,
+                tokio::time::Instant::now()
+                    + publisher_call_timeout(params.timeout_ms, QUERY_TIMEOUT).unwrap(),
             )
             .await
             .unwrap();
@@ -36321,6 +36461,114 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn expired_api_deadline_prevents_dispatch() {
+        let proxy = wiremock::MockServer::start().await;
+        let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+        let params: CallPublisherParams = serde_json::from_value(serde_json::json!({
+            "publisher": "test-publisher", "method": "POST", "path": "/job", "timeout_ms": 500
+        }))
+        .unwrap();
+        let result = server
+            .call_publisher_api(
+                &params,
+                &extensions_with_headers(&[]),
+                &AgentMetadata::default(),
+                false,
+                tokio::time::Instant::now(),
+            )
+            .await
+            .unwrap();
+        assert_publisher_call_timed_out(&result, 500);
+        assert_eq!(requests_to(&proxy, "/publishers").await, 0);
+    }
+
+    #[tokio::test]
+    async fn call_publisher_checks_the_declared_crc32c_before_dispatch() {
+        use wiremock::matchers::{body_bytes, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        for checksum in ["e3069283", "e3069284"] {
+            let proxy = MockServer::start().await;
+            let bytes = b"123456789".to_vec();
+            let mut object = body_object_record("image/jpeg", 9, checksum);
+            object["checksum"]["algorithm"] = serde_json::json!("crc32c");
+            mount_body_object(&proxy, object, bytes.clone()).await;
+            Mock::given(method("POST"))
+                .and(path("/publishers/google-drive/upload"))
+                .and(body_bytes(bytes))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "id": "drive-file"
+                })))
+                .mount(&proxy)
+                .await;
+
+            let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+            let result = server
+                .call_publisher(
+                    Parameters(body_object_call("google-drive")),
+                    extensions_with_headers(&[]),
+                )
+                .await;
+            if checksum == "e3069283" {
+                assert_ne!(result.unwrap().is_error, Some(true));
+                assert_eq!(requests_to(&proxy, "/publishers/google-drive").await, 1);
+            } else {
+                let error = result.unwrap_err();
+                assert_eq!(error.data.unwrap()["kind"], "body_object_checksum_mismatch");
+                assert_eq!(requests_to(&proxy, "/publishers/google-drive").await, 0);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn call_publisher_refuses_inconsistent_storage_metadata_before_download() {
+        for (field, value) in [
+            ("object_key", serde_json::json!("other.jpg")),
+            ("bucket_slug", serde_json::json!("different")),
+            ("byte_length", serde_json::json!(-1)),
+        ] {
+            let proxy = wiremock::MockServer::start().await;
+            let mut object = body_object_record("image/jpeg", 0, &sha256_hex(&[]));
+            object[field] = value;
+            mount_body_object(&proxy, object, vec![]).await;
+            let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+            let error = server
+                .call_publisher(
+                    Parameters(body_object_call("google-drive")),
+                    extensions_with_headers(&[]),
+                )
+                .await
+                .unwrap_err();
+            assert!(error.message.contains("Storage returned"), "{error:?}");
+            assert_eq!(requests_to(&proxy, "/signed-download").await, 0);
+            assert_eq!(requests_to(&proxy, "/publishers/google-drive").await, 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn signed_storage_download_does_not_follow_redirects() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let proxy = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/signed-download"))
+            .respond_with(ResponseTemplate::new(302).insert_header("Location", "/other"))
+            .mount(&proxy)
+            .await;
+        let error = get_presigned_object_storage_object(
+            &format!("{}/signed-download", proxy.uri()),
+            &HashMap::new(),
+            1024,
+            call_publisher_body_object_too_large,
+        )
+        .await
+        .unwrap_err();
+        assert!(error.message.contains("302"));
+        assert_eq!(requests_to(&proxy, "/other").await, 0);
+    }
+
+    #[tokio::test]
     async fn call_publisher_body_object_refused_by_storage_never_reaches_the_publisher() {
         use wiremock::matchers::{method, path};
         use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -36746,6 +36994,8 @@ pub(crate) mod tests {
                     &extensions_with_headers(&[]),
                     &AgentMetadata::default(),
                     false,
+                    tokio::time::Instant::now()
+                        + publisher_call_timeout(params.timeout_ms, QUERY_TIMEOUT).unwrap(),
                 )
                 .await
                 .expect("a refusal is a tool result");
@@ -36819,6 +37069,8 @@ pub(crate) mod tests {
                 &extensions_with_headers(&[]),
                 &AgentMetadata::default(),
                 false,
+                tokio::time::Instant::now()
+                    + publisher_call_timeout(params.timeout_ms, QUERY_TIMEOUT).unwrap(),
             )
             .await
             .expect("ambiguous OAuth identity is a tool error that requires selection");
@@ -36878,6 +37130,7 @@ pub(crate) mod tests {
                     agent_metadata: &agent_metadata,
                     return_text: false,
                     timeout: QUERY_TIMEOUT,
+                    deadline: tokio::time::Instant::now() + QUERY_TIMEOUT,
                 },
             )
             .await
@@ -37368,6 +37621,7 @@ pub(crate) mod tests {
                 &extensions,
                 &metadata,
                 false,
+                tokio::time::Instant::now() + API_TIMEOUT,
             )
             .await
             .unwrap();
@@ -37391,6 +37645,7 @@ pub(crate) mod tests {
                 &extensions,
                 &metadata,
                 false,
+                tokio::time::Instant::now() + API_TIMEOUT,
             )
             .await
             .unwrap();
@@ -37405,6 +37660,7 @@ pub(crate) mod tests {
                 &extensions,
                 &metadata,
                 false,
+                tokio::time::Instant::now() + API_TIMEOUT,
             )
             .await
             .unwrap();
@@ -37421,6 +37677,7 @@ pub(crate) mod tests {
                 &extensions,
                 &metadata,
                 false,
+                tokio::time::Instant::now() + QUERY_TIMEOUT,
             )
             .await
             .unwrap();
@@ -37432,6 +37689,7 @@ pub(crate) mod tests {
                 &extensions,
                 &metadata,
                 true,
+                tokio::time::Instant::now() + QUERY_TIMEOUT,
             )
             .await
             .unwrap();
@@ -37822,6 +38080,8 @@ pub(crate) mod tests {
                 &extensions_with_headers(&[]),
                 &AgentMetadata::default(),
                 false,
+                tokio::time::Instant::now()
+                    + publisher_call_timeout(params.timeout_ms, QUERY_TIMEOUT).unwrap(),
             )
             .await
             .expect_err("no answer from Core is a protocol error");
@@ -38019,7 +38279,14 @@ pub(crate) mod tests {
         };
 
         let result = server
-            .call_publisher_api(&params, &extensions, &AgentMetadata::default(), false)
+            .call_publisher_api(
+                &params,
+                &extensions,
+                &AgentMetadata::default(),
+                false,
+                tokio::time::Instant::now()
+                    + publisher_call_timeout(params.timeout_ms, QUERY_TIMEOUT).unwrap(),
+            )
             .await
             .unwrap();
 
@@ -48881,6 +49148,17 @@ mod template_media_tests {
                 rmcp::model::ErrorCode::INVALID_PARAMS
             );
         }
+        // One excess byte still fits the same number of base64 groups.
+        for extra in [1, 2] {
+            let mut oversized = params_for(name);
+            oversized["image_base64"] =
+                json!(BASE64.encode(vec![0u8; MAX_TEMPLATE_AVATAR_BYTES as usize + extra]));
+            let error = call_media(&server, name, oversized, Extensions::default())
+                .await
+                .unwrap_err();
+            assert_eq!(error.code, rmcp::model::ErrorCode::INVALID_PARAMS);
+            assert!(error.message.contains("5 MiB"));
+        }
         let mut neither = params_for(name);
         neither.as_object_mut().unwrap().remove("image_base64");
         let neither_err = call_media(&server, name, neither, Extensions::default())
@@ -48978,7 +49256,7 @@ mod template_media_tests {
         proxy.verify().await;
 
         proxy.reset().await;
-        let oversized = MAX_TEMPLATE_AVATAR_OBJECT_BYTES + 1;
+        let oversized = MAX_TEMPLATE_AVATAR_BYTES + 1;
         super::tests::mount_body_object(
             &proxy,
             super::tests::body_object_record("image/png", oversized, &"0".repeat(64)),
