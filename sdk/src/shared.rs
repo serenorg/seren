@@ -171,6 +171,66 @@ impl crate::Client {
     }
 }
 
+#[derive(Debug, Error)]
+pub enum PasswordKeyApprovalError {
+    #[error("Could not read the Seren Passwords approval ({0})")]
+    Lookup(crate::PublisherErrorKind),
+    #[error("Choose what to share for this copy request in Seren Passwords.")]
+    CopyRequest,
+    #[error("The Seren Passwords approval is no longer pending.")]
+    NotPending,
+    #[error("Seren Passwords returned a different approval or target.")]
+    TargetMismatch,
+}
+
+impl crate::Client {
+    /// Load a pending vault or item approval and verify its target before wrapping a key.
+    pub async fn password_key_approval_context(
+        &self,
+        approval_id: uuid::Uuid,
+    ) -> Result<crate::ApproveContext, PasswordKeyApprovalError> {
+        use crate::ApprovalTargetKind;
+        use PasswordKeyApprovalError as Error;
+
+        // A copy requires a vault chosen by its owner. Asking for its context
+        // without that choice returns HTTP 400 before we can see the kind.
+        let approval = crate::publisher_result(self.approval_get(&approval_id).await)
+            .await
+            .map_err(|error| Error::Lookup(error.kind))?
+            .data;
+        if approval.request_id != approval_id {
+            return Err(Error::TargetMismatch);
+        }
+        if approval.target_kind == ApprovalTargetKind::Copy {
+            return Err(Error::CopyRequest);
+        }
+        // The service keeps the pending status until its cleanup runs, and
+        // rejects a decision made after the deadline.
+        let expired = || approval.expires_at <= jiff::Timestamp::now();
+        if approval.status != crate::ApprovalStatus::Pending || expired() {
+            return Err(Error::NotPending);
+        }
+        let target_id = approval.target_id.ok_or(Error::TargetMismatch)?;
+        let context =
+            crate::publisher_result(self.approval_approve_context(&approval_id, None).await)
+                .await
+                .map_err(|error| Error::Lookup(error.kind))?
+                .data;
+        let matches = match context.target_kind {
+            ApprovalTargetKind::Vault => context.vault_id == target_id && context.item_id.is_none(),
+            ApprovalTargetKind::Item => context.item_id == Some(target_id),
+            ApprovalTargetKind::Copy => return Err(Error::CopyRequest),
+        };
+        if context.target_kind != approval.target_kind || !matches {
+            return Err(Error::TargetMismatch);
+        }
+        if expired() {
+            return Err(Error::NotPending);
+        }
+        Ok(context)
+    }
+}
+
 #[derive(Debug, Clone, Error, PartialEq, Eq)]
 #[error("{0}")]
 pub struct ValidationError(pub String);
@@ -2544,9 +2604,14 @@ mod tests {
             requested_fields: vec![crate::DelegationRequestedField {
                 environment_name: "PASSWORD".to_string(),
                 field_group: None,
+                binding_target: None,
                 description: None,
                 display_label: None,
                 format_hint: None,
+                help: None,
+                label: None,
+                reference_hint: None,
+                secret: None,
                 selection_constraint: None,
                 source: None,
             }],
@@ -2556,6 +2621,8 @@ mod tests {
             scope_kind: crate::DelegationPolicyScopeKind::SecretFields,
             status: crate::DelegationPolicyRequestStatus::Approved,
             supersedes_request_id: None,
+            completion: None,
+            vault_provisioning: None,
         }
     }
 
@@ -2644,9 +2711,14 @@ mod tests {
             .push(crate::DelegationRequestedField {
                 environment_name: "USERNAME".to_string(),
                 field_group: None,
+                binding_target: None,
                 description: None,
                 display_label: None,
                 format_hint: None,
+                help: None,
+                label: None,
+                reference_hint: None,
+                secret: None,
                 selection_constraint: None,
                 source: None,
             });
@@ -3136,9 +3208,14 @@ mod tests {
         let field = |name: &str| crate::DelegationRequestedField {
             environment_name: name.to_string(),
             field_group: None,
+            binding_target: None,
             description: None,
             display_label: None,
             format_hint: None,
+            help: None,
+            label: None,
+            reference_hint: None,
+            secret: None,
             selection_constraint: None,
             source: None,
         };
@@ -3502,9 +3579,14 @@ mod tests {
             .push(crate::DelegationRequestedField {
                 environment_name: "seren-llm-codex".into(),
                 field_group: None,
+                binding_target: None,
                 description: None,
                 display_label: None,
                 format_hint: None,
+                help: None,
+                label: None,
+                reference_hint: None,
+                secret: None,
                 selection_constraint: None,
                 source: None,
             });

@@ -276,6 +276,8 @@ seren passwords audit verify
 
 Use `--password-stdin`, `--key-stdin`, and `--body-stdin` for secret material so values do not end up in shell history. Use `seren passwords export` and `seren passwords import` only for explicit plaintext backup or migration workflows.
 
+`seren passwords approvals list` shows pending vault and item requests. For a copy request, open Seren Passwords and choose the vault and items to share. For Employee setups that create vaults or grant vault access, open the setup link in Seren Passwords. Local approval supports individual field mappings.
+
 Attachments can be empty. Omit `--content-type` when the type is unknown; an explicitly empty value is rejected. Attachment JSON and plaintext exports use `content_type: null` for absent metadata, and imports accept null, an omitted field, or a nonempty string. Existing nonempty content types remain readable. Importing an export with absent content types requires a client that supports nullable attachment metadata.
 
 ### Seren Memory
@@ -573,7 +575,7 @@ seren agent managed-passwords-status <setup-id>
 seren agent managed-passwords-cancel <organization-id> <setup-id>
 seren agent managed-passwords-apply <setup-id>
 
-# Approve that setup here with your vault keys instead of its launch link
+# Approve a field mapping locally with your vault keys
 seren agent managed-passwords-approve <deployment-id> <setup-id> \
   --mappings '[{"environment_name":"OPENAI_API_KEY","vault_id":"<vault-id>","item_id":"<item-id>","field":"password"}]'
 

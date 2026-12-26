@@ -21124,7 +21124,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Approve a managed seren-agent deployment's Seren Passwords setup from this local MCP with the unlocked vault keys, instead of opening launch_url. Local MCP modes only, after passwords_unlock. mappings names one vault item field (vault_id, item_id, field) for each requested environment name. The approval is signed here only when Seren Passwords asks to sign exactly the approval built here. Using it retires the setup's launch link. Hosted MCP returns guidance to open launch_url instead.",
+        description = "Approve a managed seren-agent deployment's Seren Passwords setup from this local MCP with the unlocked vault keys, instead of opening launch_url. Local MCP modes only, after passwords_unlock. mappings names one vault item field (vault_id, item_id, field) for each requested environment name. The approval is signed here only when Seren Passwords asks to sign exactly the approval built here. Use launch_url for vault creation or vault access. Local handoff for a field setup retires its launch link. Hosted MCP returns guidance to open launch_url instead.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -21166,11 +21166,12 @@ API endpoint: {endpoint}",
                 _ => None,
             })
             .ok_or_else(|| McpError::invalid_params("Managed agent deployment not found", None))?;
-        let request = crate::passwords::approve_managed_agent_setup_locally(
+        let request = crate::passwords::approve_deployment_setup_locally(
             &client,
             &kem_private,
             &signing_private,
             organization_id,
+            params.deployment_id,
             params.setup_id,
             &params.mappings,
         )
@@ -45447,9 +45448,14 @@ pub(crate) mod tests {
             requested_fields: vec![seren::DelegationRequestedField {
                 environment_name: "SLACK_BOT_TOKEN".to_string(),
                 field_group: None,
+                binding_target: None,
                 description: None,
                 display_label: None,
                 format_hint: None,
+                help: None,
+                label: None,
+                reference_hint: None,
+                secret: None,
                 selection_constraint: None,
                 source: None,
             }],
@@ -45459,6 +45465,8 @@ pub(crate) mod tests {
             scope_kind: seren::DelegationPolicyScopeKind::SecretFields,
             status: seren::DelegationPolicyRequestStatus::Approved,
             supersedes_request_id: None,
+            completion: None,
+            vault_provisioning: None,
         };
         serde_json::json!({ "data": serde_json::to_value(&view).unwrap() })
     }

@@ -625,14 +625,14 @@ enum PasswordApprovalAction {
         #[arg(long, value_parser = clap::value_parser!(i32).range(1..=3600))]
         timeout_seconds: Option<i32>,
     },
-    /// List pending approvals visible to your account
+    /// List pending vault and item approvals visible to your account
     List,
     /// Fetch one approval request
     Get {
         /// Approval request id
         approval_id: Uuid,
     },
-    /// Approve a pending approval request
+    /// Approve a vault or item request. Handle copy requests in Seren Passwords
     Approve {
         /// Approval request id
         approval_id: Uuid,

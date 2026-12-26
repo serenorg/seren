@@ -980,8 +980,11 @@ fn namespace_component_schemas(publisher: &mut serde_json::Value, prefix: &str) 
     if names.is_empty() {
         return;
     }
+    rename_component_schemas(publisher, &names);
+}
 
-    namespace_schema_refs(publisher, &names);
+fn rename_component_schemas(publisher: &mut serde_json::Value, names: &HashMap<String, String>) {
+    namespace_schema_refs(publisher, names);
     if let Some(schemas) = publisher
         .pointer_mut("/components/schemas")
         .and_then(serde_json::Value::as_object_mut)
@@ -1023,6 +1026,39 @@ fn namespace_operation_ids(publisher: &mut serde_json::Value, prefix: &str) {
     }
 }
 
+/// Isolate incompatible schemas before the first-definition-wins merge.
+fn prepare_passwords_schemas(publisher: &mut serde_json::Value) {
+    let names = [
+        "BrowserGrant",
+        "BrowserGrantBinding",
+        // Cloud's DataResponse_BrowserGrant has the same Rust name.
+        "DataResponseBrowserGrant",
+        "ParticipantBrowserLink",
+        // The summary must follow its write type: Passwords accepts any method string.
+        "PublisherConnectionConsentSummary",
+        "PublisherConnectionConsentWrite",
+    ]
+    .into_iter()
+    .map(|name| (name.to_string(), format!("Passwords{name}")))
+    .collect();
+    rename_component_schemas(publisher, &names);
+
+    // A required summary can be null. ReferenceOr discards nullable beside
+    // a bare $ref, so keep it on a schema containing the reference instead.
+    for name in [
+        "PublisherConnectionConsent",
+        "PublisherConnectionConsentOutcome",
+    ] {
+        let path = format!("/components/schemas/{name}/properties/summary");
+        if let Some(summary) = publisher.pointer_mut(&path)
+            && summary["nullable"] == true
+            && let Some(reference) = summary.as_object_mut().and_then(|map| map.remove("$ref"))
+        {
+            summary["allOf"] = serde_json::json!([{ "$ref": reference }]);
+        }
+    }
+}
+
 /// Merge an API spec's paths and schemas into the main spec JSON.
 fn merge_api_spec(
     main: &mut serde_json::Value,
@@ -1045,6 +1081,9 @@ fn merge_api_spec(
 
     // Convert 3.1 nullable syntax to 3.0 for progenitor compatibility.
     downconvert_31_to_30(&mut publisher);
+    if path_prefix == "/publishers/seren-passwords" {
+        prepare_passwords_schemas(&mut publisher);
+    }
 
     // Remap publisher response types to monolithic spec equivalents.
     remap_publisher_refs(&mut publisher);

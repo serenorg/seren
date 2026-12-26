@@ -137,9 +137,17 @@ The organization identifier is derived from the immutable publisher ID and authe
 
 The response describes the snapshot and stored object, including its checksum, download URL, required download headers and expiry. This call does not download or restore an archive, upload or register a snapshot, or enable automatic capture. Storage bucket attachment grants file access only; it does not configure workspace policy or automatic restoration. Private Storage control operations are not publisher SDK methods. The download URL and headers are short-lived signed values; treat them and the workspace credential as secrets and keep them out of logs.
 
+### Seren Passwords
+
+Use `approval_list_pending(None)` to list pending vault and item requests. For those requests, `password_key_approval_context(approval_id)` checks the approval and its target before you wrap a key. The generated `approval_approve_context` method takes a second argument. Pass `None` for vault and item requests. Copy requests require a vault selected by the owner, so an approval's `target_id` is now an `Option<Uuid>`. `ApprovalDecisionRequest` and `CreateApprovalRequest` have new `copy` and `replaced_item_ids` fields; set them to `None` and an empty list for vault and item requests. Exhaustive matches also need the new `Copy` target kind, the `Completed` status, and the `browser_use` source.
+
+`attachment_create` now takes an optional `If-Match` argument before the request body. Pass `None` for an unconditional upload. It returns `DataResponseCreatedAttachmentView`, which adds the parent item's required `item_updated_at` to the attachment metadata, so it needs a Seren Passwords service that sends that field. Clients that support digest checks must seal the plaintext digest with the attachment key and the destination item and attachment IDs. Never reuse a source digest ciphertext for a duplicate.
+
 ### Updating the API contract
 
 Export the contract from the owning `seren-core` checkout with `make openapi openapi-publishers`. Copy its `openapi.json`, `openapi-seren-db.json`, `openapi-seren-cloud.json`, `openapi-seren-agent.json`, `openapi-seren-models.json`, and `openapi-seren-private-models.json` into `sdk/openapi`, then rebuild the SDK. Do not edit these generated inputs directly. Keep the producer revision stable while syncing the Python SDK, TypeScript SDK, and documentation from the same inputs.
+
+For Seren Passwords, use the `seren-passwords` repository's `make openapi` target. Copy its `openapi/openapi.json` verbatim to `sdk/openapi/openapi-seren-passwords.json`. The SDK prefixes incompatible browser grant and consent types with `Passwords` so their fields stay distinct from other publishers' types.
 
 Compare parsed OpenAPI operations and their referenced schemas, including changed requests, responses, enums, headers, and security requirements. Review the producer commits for behavior the schema cannot express, such as authorization, approval lifecycles, pagination, streaming, and owner versus runtime access. Verify handwritten CLI and MCP calls against those changes and exercise new operations through their generated clients.
 

@@ -15,7 +15,8 @@ use seren_secrets_crypto::password_generator::PasswordRecipe;
 use seren_secrets_crypto::prose;
 use seren_secrets_crypto::protocol::attachment::{
     decrypt_blob, decrypt_content_type, decrypt_filename, encrypt_blob, encrypt_content_type,
-    encrypt_filename, generate_attachment_key, unwrap_attachment_key, wrap_attachment_key,
+    encrypt_digest, encrypt_filename, generate_attachment_key, plaintext_digest,
+    unwrap_attachment_key, wrap_attachment_key,
 };
 use seren_secrets_crypto::protocol::item::{
     ApiCredentialContent, ApiCredentialKind, ItemContent, LoginContent, LoginUrl,
@@ -553,11 +554,12 @@ pub async fn managed_agent_secrets_approve(
         .kem_private()
         .context("could not unlock vault key source")?
         .into_owned();
-    let request = seren_mcp::approve_managed_agent_setup_locally(
+    let request = seren_mcp::approve_deployment_setup_locally(
         &client,
         &kem_private,
         &signing_private,
         organization_id,
+        deployment_id,
         setup_id,
         mappings,
     )
@@ -1030,12 +1032,23 @@ async fn upload_plaintext_attachment(
 
     let created = passwords_gateway_data(
         client
-            .attachment_create(&vault.vault_id, &item_id, &request)
+            .attachment_create(&vault.vault_id, &item_id, None, &request)
             .await,
         "failed to upload password item attachment",
     )?
     .data;
-    decrypt_attachment_metadata(&vault.key, item_id, &created)
+    decrypt_attachment_metadata_fields(
+        &vault.key,
+        item_id,
+        AttachmentMetadataFields {
+            attachment_id: created.attachment_id,
+            filename_ciphertext: &created.filename_ciphertext,
+            content_type_ciphertext: &created.content_type_ciphertext,
+            response_item_id: created.item_id,
+            size_bytes: created.size_bytes,
+            created_at: created.created_at,
+        },
+    )
 }
 
 fn build_attachment_create_request(
@@ -1074,6 +1087,12 @@ fn build_attachment_create_request(
             attachment_id_bytes,
             content_type.unwrap_or(""),
         )),
+        digest_ciphertext: Some(BASE64.encode(encrypt_digest(
+            &attachment_key,
+            item_id_bytes,
+            attachment_id_bytes,
+            &plaintext_digest(plaintext),
+        ))),
         filename_ciphertext: BASE64.encode(encrypt_filename(
             vault_key,
             item_id_bytes,
@@ -2016,6 +2035,7 @@ async fn duplicate_item_attachments(
             attachment_id: target_attachment_id,
             blob: create_request.blob,
             content_type_ciphertext: create_request.content_type_ciphertext,
+            digest_ciphertext: create_request.digest_ciphertext,
             filename_ciphertext: create_request.filename_ciphertext,
             source_attachment_id,
             wrapped_content_key: create_request.wrapped_content_key,
@@ -2866,7 +2886,8 @@ pub async fn approval_request(
     let approval = passwords_gateway_data(
         client
             .approval_create(&seren::CreateApprovalRequest {
-                target_id,
+                replaced_item_ids: Vec::new(),
+                target_id: Some(target_id),
                 target_kind,
                 timeout_seconds,
             })
@@ -2880,7 +2901,7 @@ pub async fn approval_request(
 pub async fn approval_list(ctx: &CommandContext) -> Result<()> {
     let client = passwords_api_client(ctx).await?;
     let approvals = passwords_gateway_data(
-        client.approval_list_pending().await,
+        client.approval_list_pending(None).await,
         "failed to list password approvals",
     )?
     .data;
@@ -2898,7 +2919,7 @@ pub async fn approval_list(ctx: &CommandContext) -> Result<()> {
                             "{} | {} {} | requester {} | expires {}",
                             approval.request_id,
                             approval.target_kind,
-                            approval.target_id,
+                            optional_uuid(approval.target_id),
                             approval.requesting_identity_id,
                             approval.expires_at
                         )
@@ -2927,23 +2948,20 @@ pub async fn approval_approve(
     approval_id: Uuid,
     ctx: &CommandContext,
 ) -> Result<()> {
-    let (_, _, key_source) = build_vault_key_source(options, ctx).await?;
+    let (_, bearer, key_source) = build_vault_key_source(options, ctx).await?;
+    let client = passwords_api_client_for_bearer(ctx, &bearer)?;
+    let approve_context = client.password_key_approval_context(approval_id).await?;
     let kem_private = key_source
         .kem_private()
         .context("could not unlock vault key source")?
         .into_owned();
-    let client = passwords_api_client(ctx).await?;
-    let approve_context = passwords_gateway_data(
-        client.approval_approve_context(&approval_id).await,
-        "failed to load password approval context",
-    )?
-    .data;
     let one_shot_wrapped_key = build_approval_wrapped_key(&kem_private, &approve_context)?;
     let approval = passwords_gateway_data(
         client
             .approval_approve(
                 &approval_id,
                 &seren::ApprovalDecisionRequest {
+                    copy: None,
                     one_shot_wrapped_key: BASE64.encode(one_shot_wrapped_key),
                 },
             )
@@ -2978,7 +2996,11 @@ fn print_approval_record(
                 ("Status", approval.status.to_string()),
                 (
                     "Target",
-                    format!("{} {}", approval.target_kind, approval.target_id),
+                    format!(
+                        "{} {}",
+                        approval.target_kind,
+                        optional_uuid(approval.target_id)
+                    ),
                 ),
                 (
                     "Requester identity",
@@ -3039,6 +3061,9 @@ fn build_approval_wrapped_key(
                 content_key.as_bytes(),
             ))
         }
+        seren::ApprovalTargetKind::Copy => bail!(
+            "this request asks for a copy of a vault; choose what to share in Seren Passwords"
+        ),
     }
 }
 
@@ -4714,6 +4739,7 @@ mod tests {
                 "application/pdf",
             )),
             created_at: "2030-01-01T00:00:00Z".parse().unwrap(),
+            digest_ciphertext: None,
             filename_ciphertext: BASE64.encode(encrypt_filename(
                 &old_vault_key,
                 item_id.as_bytes(),
@@ -4992,6 +5018,17 @@ mod tests {
             &BASE64.decode(&request.wrapped_content_key).unwrap(),
         )
         .unwrap();
+        let digest = BASE64.decode(request.digest_ciphertext.unwrap()).unwrap();
+        assert_eq!(
+            seren_secrets_crypto::protocol::attachment::decrypt_digest(
+                &recovered_key,
+                item_id.as_bytes(),
+                attachment_id.as_bytes(),
+                &digest,
+            )
+            .unwrap(),
+            super::plaintext_digest(plaintext)
+        );
         assert_eq!(
             decrypt_blob(
                 &recovered_key,

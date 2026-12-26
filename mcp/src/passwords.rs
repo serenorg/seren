@@ -32,7 +32,8 @@ use seren_secrets_crypto::prose;
 use seren_secrets_crypto::protocol::agent_delegation_policy;
 use seren_secrets_crypto::protocol::attachment::{
     decrypt_blob, decrypt_content_type, decrypt_filename, encrypt_blob, encrypt_content_type,
-    encrypt_filename, generate_attachment_key, unwrap_attachment_key, wrap_attachment_key,
+    encrypt_digest, encrypt_filename, generate_attachment_key, plaintext_digest,
+    unwrap_attachment_key, wrap_attachment_key,
 };
 use seren_secrets_crypto::protocol::item::{
     ApiCredentialContent, ApiCredentialKind, ItemContent, LoginContent, LoginUrl,
@@ -2396,7 +2397,8 @@ impl SerenMcpServer {
         let approval = passwords_gateway_data(
             client
                 .approval_create(&seren::CreateApprovalRequest {
-                    target_id: params.target_id,
+                    replaced_item_ids: Vec::new(),
+                    target_id: Some(params.target_id),
                     target_kind: params.target_kind.into(),
                     timeout_seconds: params.timeout_seconds,
                 })
@@ -2411,7 +2413,7 @@ impl SerenMcpServer {
     }
 
     #[tool(
-        description = "List pending Seren Passwords approvals visible to the current user",
+        description = "List pending vault and item approvals visible to the current user",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn passwords_approvals_list(
@@ -2419,7 +2421,7 @@ impl SerenMcpServer {
         extensions: Extensions,
     ) -> Result<CallToolResult, McpError> {
         let client = self.api_client(&extensions)?;
-        let approvals = passwords_gateway_data(client.approval_list_pending().await)
+        let approvals = passwords_gateway_data(client.approval_list_pending(None).await)
             .await?
             .data;
 
@@ -2448,7 +2450,7 @@ impl SerenMcpServer {
     }
 
     #[tool(
-        description = "Approve a pending Seren Passwords approval request",
+        description = "Approve a pending vault or item request. Choose what to share for copy requests in Seren Passwords.",
         annotations(read_only_hint = false, open_world_hint = false)
     )]
     async fn passwords_approval_approve(
@@ -2459,16 +2461,17 @@ impl SerenMcpServer {
         crate::server::ensure_writes_allowed(&extensions)?;
         let (bearer, kem_private) = self.passwords_vault_auth(&extensions).await?;
         let client = self.api_client_for_bearer(&bearer, &extensions)?;
-        let context =
-            passwords_gateway_data(client.approval_approve_context(&params.approval_id).await)
-                .await?
-                .data;
+        let context = client
+            .password_key_approval_context(params.approval_id)
+            .await
+            .map_err(|error| McpError::invalid_request(error.to_string(), None))?;
         let one_shot_wrapped_key = build_approval_wrapped_key(&kem_private, &context)?;
         let approval = passwords_gateway_data(
             client
                 .approval_approve(
                     &params.approval_id,
                     &seren::ApprovalDecisionRequest {
+                        copy: None,
                         one_shot_wrapped_key: BASE64.encode(one_shot_wrapped_key),
                     },
                 )
@@ -3922,6 +3925,7 @@ async fn duplicate_item_attachments(
             attachment_id: target_attachment_id,
             blob: create_request.blob,
             content_type_ciphertext: create_request.content_type_ciphertext,
+            digest_ciphertext: create_request.digest_ciphertext,
             filename_ciphertext: create_request.filename_ciphertext,
             source_attachment_id,
             wrapped_content_key: create_request.wrapped_content_key,
@@ -4525,14 +4529,38 @@ pub struct DelegationFieldChoice {
 /// Core hands the setup's user its setup credential (which retires the
 /// setup's launch link), Passwords turns it into a participant capability for
 /// the Employee's identity, and the approval itself is signed locally.
-pub async fn approve_managed_agent_setup_locally(
+/// The setup's immutable binding is checked before Core retires the link.
+pub async fn approve_deployment_setup_locally(
     client: &seren::Client,
     kem_private: &IdentityKemPrivateKey,
     signing_private: &IdentitySigningPrivateKey,
     organization_id: Uuid,
+    deployment_id: Uuid,
     setup_id: Uuid,
     choices: &[DelegationFieldChoice],
 ) -> Result<seren::DelegationPolicyRequestView, McpError> {
+    let binding = client
+        .managed_agent_secrets_setup_binding(&organization_id, &setup_id)
+        .await
+        .map_err(|_| McpError::invalid_request("Could not verify the setup binding.", None))?
+        .into_inner()
+        .data;
+    if binding.setup_id != setup_id || binding.deployment_id != deployment_id {
+        return Err(McpError::invalid_request(
+            "This setup does not match the selected Employee.",
+            None,
+        ));
+    }
+    if matches!(
+        binding.target,
+        seren::ManagedSecretsApplyTarget::VaultProvisioning { .. }
+            | seren::ManagedSecretsApplyTarget::VaultReadAccess
+    ) {
+        return Err(McpError::invalid_request(
+            "Open the launch link in Seren Passwords to approve vault creation or access.",
+            None,
+        ));
+    }
     if choices.is_empty() {
         return Err(McpError::invalid_params(
             "Choose an item field for each requested name",
@@ -4564,17 +4592,20 @@ pub async fn approve_managed_agent_setup_locally(
         Ok(response) => response.into_inner().data,
         Err(error) => return Err(crate::server::seren_error_to_mcp_error(error).await),
     };
-    if context.setup_id != setup_id || context.organization_id != organization_id {
+    if context.setup_id != setup_id
+        || context.organization_id != organization_id
+        || context.deployment_id != binding.deployment_id
+        || context.requirements.deployment_id != binding.deployment_id
+    {
         return Err(McpError::invalid_request(
             "Seren returned a different setup",
             None,
         ));
     }
-    if context.requirements.vault_provisioning.is_some() {
-        return Err(McpError::invalid_request(
-            "This setup creates vaults. Approve it in Seren Passwords with the launch link.",
-            None,
-        ));
+    if context.requirements.vault_provisioning.is_some()
+        || context.requirements.requested_fields.is_empty()
+    {
+        return Err(unsupported_vault_setup());
     }
     let agent_identity_id = match context.agent_identity_id {
         Some(identity_id) => identity_id,
@@ -4599,21 +4630,61 @@ pub async fn approve_managed_agent_setup_locally(
     )
     .await?
     .data;
-    let capability = Zeroizing::new(
-        created
-            .participant_capabilities
-            .into_iter()
-            .next()
-            .map(|capability| capability.participant_capability)
-            .ok_or_else(|| {
-                McpError::internal_error(
-                    "Seren Passwords returned no approval for this setup",
-                    None,
-                )
-            })?,
-    );
-    approve_delegation_contribution(client, kem_private, signing_private, &capability, choices)
-        .await
+    if created.request.scope_kind != seren::DelegationPolicyScopeKind::SecretFields
+        || created.request.vault_provisioning.is_some()
+        || created.request.completion.is_some()
+    {
+        return Err(unsupported_vault_setup());
+    }
+    if created.request.request_id != setup_id
+        || created.request.destination_organization_id != organization_id
+        || created.request.deployment_id != Some(binding.deployment_id)
+        || created.request.deployment_revision_id != Some(context.requirements.active_revision_id)
+        || created.request.agent_identity_id != agent_identity_id
+    {
+        return Err(McpError::invalid_request(
+            "Seren Passwords returned a different setup or Employee.",
+            None,
+        ));
+    }
+    let [participant]: [_; 1] = created
+        .participant_capabilities
+        .try_into()
+        .map_err(|_| McpError::invalid_request("Expected one participant for this setup.", None))?;
+    let capability = Zeroizing::new(participant.participant_capability);
+    approve_delegation_contribution(
+        client,
+        kem_private,
+        signing_private,
+        &capability,
+        &LocalApprovalTarget {
+            setup_id,
+            organization_id,
+            deployment_id: context.deployment_id,
+            revision_id: context.requirements.active_revision_id,
+            participant_id: participant.participant_id,
+            agent_identity_id,
+        },
+        choices,
+    )
+    .await
+}
+
+struct LocalApprovalTarget {
+    setup_id: Uuid,
+    organization_id: Uuid,
+    deployment_id: Uuid,
+    revision_id: Uuid,
+    participant_id: Uuid,
+    agent_identity_id: Uuid,
+}
+
+fn unsupported_vault_setup() -> McpError {
+    // Local handoff retires the original launch link.
+    McpError::invalid_request(
+        "Local approval only supports secret fields. Get a fresh launch link and approve this setup in Seren Passwords.",
+        None,
+    )
 }
 
 /// Ensure the Employee's hosted Passwords identity, signed by the user as the
@@ -4660,12 +4731,13 @@ async fn ensure_hosted_employee_identity(
 ///
 /// The signed bytes are built locally from the participant context and the
 /// user's choices. The service's canonical payload must equal them byte for
-/// byte; any difference is refused before the signing key is used.
-pub(crate) async fn approve_delegation_contribution(
+/// byte. A difference stops the contribution signature.
+async fn approve_delegation_contribution(
     client: &seren::Client,
     kem_private: &IdentityKemPrivateKey,
     signing_private: &IdentitySigningPrivateKey,
     participant_capability: &str,
+    target: &LocalApprovalTarget,
     choices: &[DelegationFieldChoice],
 ) -> Result<seren::DelegationPolicyRequestView, McpError> {
     let context = passwords_gateway_data(
@@ -4677,9 +4749,37 @@ pub(crate) async fn approve_delegation_contribution(
     )
     .await?
     .data;
-    if context.scope_kind != seren::DelegationPolicyScopeKind::SecretFields {
+    if context.request_id != target.setup_id
+        || context.destination_organization_id != target.organization_id
+        || context.deployment_id != Some(target.deployment_id)
+        || context.deployment_revision_id != Some(target.revision_id)
+        || context.participant.participant_id != target.participant_id
+        || context.agent_identity_id != target.agent_identity_id
+    {
         return Err(McpError::invalid_request(
-            "This setup asks for vault access. Approve it in Seren Passwords with the launch link.",
+            "Seren Passwords returned a different setup or Employee.",
+            None,
+        ));
+    }
+    if context.scope_kind != seren::DelegationPolicyScopeKind::SecretFields
+        || context.requested_fields.is_empty()
+        || context.vault_provisioning.is_some()
+        || context
+            .recorded_contribution
+            .as_ref()
+            .is_some_and(|recorded| recorded.vault_provisioning.is_some())
+        || context
+            .requested_fields
+            .iter()
+            .any(|field| field.source == Some(seren::DelegationRequestedFieldSource::BrowserUse))
+    {
+        return Err(unsupported_vault_setup());
+    }
+    if let Some(recorded) = &context.recorded_contribution
+        && !matches_recorded_approval(recorded, choices, &context.requested_fields)
+    {
+        return Err(McpError::invalid_request(
+            "The recorded approval does not match the selected fields. Review it in Seren Passwords.",
             None,
         ));
     }
@@ -4723,6 +4823,7 @@ pub(crate) async fn approve_delegation_contribution(
         mappings,
         participant_capability: participant_capability.to_string(),
         vault_grants,
+        vault_provisioning: None,
     };
     let contribution = delegation_contribution(&context, &draft)?;
     let local_payload =
@@ -4733,7 +4834,7 @@ pub(crate) async fn approve_delegation_contribution(
         .data;
     if BASE64.encode(&local_payload) != server_payload.payload_b64 {
         return Err(McpError::invalid_request(
-            "Seren Passwords asked to sign a different approval than the one built here. Nothing was signed.",
+            "Seren Passwords asked to sign a different approval. The contribution was not signed.",
             None,
         ));
     }
@@ -4748,12 +4849,52 @@ pub(crate) async fn approve_delegation_contribution(
         mappings: draft.mappings,
         participant_capability: draft.participant_capability,
         vault_grants: draft.vault_grants,
+        vault_provisioning: draft.vault_provisioning,
     };
     Ok(
         passwords_gateway_data(client.delegation_contribute(&submit).await)
             .await?
             .data,
     )
+}
+
+// A retry can reuse the sealed material only for the same field choices and read grants.
+fn matches_recorded_approval(
+    recorded: &seren::DelegationRecordedContribution,
+    choices: &[DelegationFieldChoice],
+    fields: &[seren::DelegationRequestedField],
+) -> bool {
+    if recorded.decision != seren::DelegationContributionDecision::Approve
+        || recorded.mappings.len() != choices.len()
+        || fields.len() != choices.len()
+    {
+        return false;
+    }
+    let mut selected: HashMap<_, _> = choices
+        .iter()
+        .map(|choice| (choice.environment_name.as_str(), choice))
+        .collect();
+    let mut vaults = HashSet::new();
+    for mapping in &recorded.mappings {
+        let Some(choice) = selected.remove(mapping.environment_name.as_str()) else {
+            return false;
+        };
+        if mapping.vault_id != choice.vault_id
+            || mapping.item_id != choice.item_id
+            || mapping.field != choice.field
+            || !fields.iter().any(|field| {
+                field.environment_name == mapping.environment_name
+                    && field.field_group == mapping.field_group
+            })
+        {
+            return false;
+        }
+        vaults.insert(choice.vault_id);
+    }
+    recorded.vault_grants.len() == vaults.len()
+        && recorded.vault_grants.iter().all(|grant| {
+            grant.access_level == seren::AccessLevel::Read && vaults.remove(&grant.vault_id)
+        })
 }
 
 async fn build_field_approval_material(
@@ -5010,6 +5151,10 @@ fn build_approval_wrapped_key(
                 content_key.as_bytes(),
             ))
         }
+        seren::ApprovalTargetKind::Copy => Err(McpError::invalid_request(
+            "This request asks for a copy of a vault. Choose what to share in Seren Passwords.",
+            None,
+        )),
     }
 }
 
@@ -5663,12 +5808,23 @@ async fn upload_plaintext_attachment(
     )?;
     let created = passwords_gateway_data(
         client
-            .attachment_create(&vault.vault_id, &item_id, &request)
+            .attachment_create(&vault.vault_id, &item_id, None, &request)
             .await,
     )
     .await?
     .data;
-    decrypt_attachment_metadata(&vault.key, item_id, &created)
+    decrypt_attachment_metadata_fields(
+        &vault.key,
+        item_id,
+        AttachmentMetadataFields {
+            attachment_id: created.attachment_id,
+            filename_ciphertext: &created.filename_ciphertext,
+            content_type_ciphertext: &created.content_type_ciphertext,
+            response_item_id: created.item_id,
+            size_bytes: created.size_bytes,
+            created_at: created.created_at,
+        },
+    )
 }
 
 fn build_attachment_create_request(
@@ -5712,6 +5868,12 @@ fn build_attachment_create_request(
             attachment_id_bytes,
             content_type.unwrap_or(""),
         )),
+        digest_ciphertext: Some(BASE64.encode(encrypt_digest(
+            &attachment_key,
+            item_id_bytes,
+            attachment_id_bytes,
+            &plaintext_digest(plaintext),
+        ))),
         filename_ciphertext: BASE64.encode(encrypt_filename(
             vault_key,
             item_id_bytes,
@@ -5971,6 +6133,28 @@ mod tests {
     }
 
     #[test]
+    fn copy_approvals_are_left_to_seren_passwords() {
+        use seren_secrets_crypto::protocol::vault::generate_vault_key;
+
+        let approver = IdentityKemKeypair::generate();
+        let requester = IdentityKemKeypair::generate();
+        let context = seren::ApproveContext {
+            approver_wrapped_vault_key: BASE64.encode(wrap_vault_key_for_identity(
+                &generate_vault_key(),
+                &approver.public,
+            )),
+            content_key_wrap: None,
+            item_id: None,
+            requester_kem_public_key: BASE64.encode(requester.public.as_bytes()),
+            target_kind: seren::ApprovalTargetKind::Copy,
+            vault_id: Uuid::new_v4(),
+        };
+
+        let error = build_approval_wrapped_key(&approver.private, &context).unwrap_err();
+        assert!(error.message.contains("Seren Passwords"), "{error:?}");
+    }
+
+    #[test]
     fn rewrap_attachment_for_rotation_preserves_decryptability_under_new_key() {
         use seren_secrets_crypto::protocol::vault::generate_vault_key;
 
@@ -5999,6 +6183,7 @@ mod tests {
                 "text/plain",
             )),
             created_at,
+            digest_ciphertext: None,
             filename_ciphertext: BASE64.encode(encrypt_filename(
                 &old_vault_key,
                 item_id.as_bytes(),
@@ -6278,6 +6463,17 @@ mod tests {
             &BASE64.decode(&request.wrapped_content_key).unwrap(),
         )
         .unwrap();
+        let digest = BASE64.decode(request.digest_ciphertext.unwrap()).unwrap();
+        assert_eq!(
+            seren_secrets_crypto::protocol::attachment::decrypt_digest(
+                &recovered_key,
+                item_id.as_bytes(),
+                attachment_id.as_bytes(),
+                &digest,
+            )
+            .unwrap(),
+            super::plaintext_digest(plaintext)
+        );
         assert_eq!(
             decrypt_blob(
                 &recovered_key,
@@ -6737,6 +6933,8 @@ mod tests {
             scope_kind: seren::DelegationPolicyScopeKind::VaultAccess,
             status: seren::DelegationPolicyRequestStatus::Pending,
             supersedes_request_id: None,
+            completion: None,
+            vault_provisioning: None,
         }
     }
 
@@ -8800,14 +8998,20 @@ mod local_delegation_approval_tests {
             requested_fields: vec![seren::DelegationRequestedField {
                 environment_name: "OPENAI_API_KEY".to_string(),
                 field_group: None,
+                binding_target: None,
                 description: None,
                 display_label: None,
                 format_hint: None,
+                help: None,
+                label: None,
+                reference_hint: None,
+                secret: None,
                 selection_constraint: None,
                 source: Some(seren::DelegationRequestedFieldSource::ModelConnection),
             }],
             result_id: Uuid::new_v4(),
             scope_kind: seren::DelegationPolicyScopeKind::SecretFields,
+            vault_provisioning: None,
         }
     }
 
@@ -8849,6 +9053,8 @@ mod local_delegation_approval_tests {
             scope_kind: seren::DelegationPolicyScopeKind::SecretFields,
             status: seren::DelegationPolicyRequestStatus::Approved,
             supersedes_request_id: None,
+            completion: None,
+            vault_provisioning: None,
         };
         json!({ "data": view })
     }
@@ -8896,6 +9102,7 @@ mod local_delegation_approval_tests {
                 mappings: submit.mappings,
                 participant_capability: submit.participant_capability,
                 vault_grants: submit.vault_grants,
+                vault_provisioning: submit.vault_provisioning,
             };
             let payload = agent_delegation_policy::agent_delegation_contribution_payload(
                 delegation_contribution(&self.context, &draft).unwrap(),
@@ -8907,6 +9114,138 @@ mod local_delegation_approval_tests {
                 Ok(()) => ResponseTemplate::new(200).set_body_json(approved_view(&self.context)),
                 Err(_) => ResponseTemplate::new(400),
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn vault_setups_and_other_deployments_do_not_redeem_the_launch_link() {
+        let organization_id = Uuid::new_v4();
+        let deployment_id = Uuid::new_v4();
+        let setup_id = Uuid::new_v4();
+        let user = IdentityKemKeypair::generate();
+        let signing = IdentitySigningKeypair::generate();
+        let choice = DelegationFieldChoice {
+            environment_name: "API_KEY".into(),
+            vault_id: Uuid::new_v4(),
+            item_id: Uuid::new_v4(),
+            field: "api_key".into(),
+        };
+        let provisioning = json!({
+            "kind": "vault_provisioning",
+            "proposal_id": Uuid::new_v4(),
+            "binding": {"keys": ["reports"], "vault_count": 1, "payload_digest": "a".repeat(64)}
+        });
+        for (deployment, target, expected) in [
+            (deployment_id, provisioning, "launch link"),
+            (
+                deployment_id,
+                json!({"kind": "vault_read_access"}),
+                "launch link",
+            ),
+            (
+                Uuid::new_v4(),
+                json!({"kind": "base_manifest"}),
+                "selected Employee",
+            ),
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path(format!(
+                    "/organizations/{organization_id}/managed-agent-secrets/setups/{setup_id}"
+                )))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": {
+                    "setup_id": setup_id,
+                    "deployment_id": deployment,
+                    "target": target
+                }})))
+                .expect(1)
+                .mount(&server)
+                .await;
+            let client = seren::Client::new(&server.uri()).unwrap();
+            let error = approve_deployment_setup_locally(
+                &client,
+                &user.private,
+                &signing.private,
+                organization_id,
+                deployment_id,
+                setup_id,
+                std::slice::from_ref(&choice),
+            )
+            .await
+            .unwrap_err();
+            assert!(error.message.contains(expected), "{error:?}");
+            assert_eq!(server.received_requests().await.unwrap().len(), 1);
+        }
+    }
+
+    fn approval_target(
+        context: &seren::DelegationPolicyParticipantContextView,
+    ) -> LocalApprovalTarget {
+        LocalApprovalTarget {
+            setup_id: context.request_id,
+            organization_id: context.destination_organization_id,
+            deployment_id: context.deployment_id.unwrap(),
+            revision_id: context.deployment_revision_id.unwrap(),
+            participant_id: context.participant.participant_id,
+            agent_identity_id: context.agent_identity_id,
+        }
+    }
+
+    #[tokio::test]
+    async fn unsupported_contributions_stop_at_participant_context() {
+        let user = IdentityKemKeypair::generate();
+        let signing = IdentitySigningKeypair::generate();
+        let agent = IdentityKemKeypair::generate();
+        let context = participant_context(&agent.public, Uuid::new_v4());
+        let target = approval_target(&context);
+        let binding = json!({
+            "keys": ["reports"],
+            "vault_count": 1,
+            "payload_digest": "a".repeat(64)
+        });
+        let mut provisioning = json!(context);
+        provisioning["scope_kind"] = json!("vault_access");
+        provisioning["requested_fields"] = json!([]);
+        provisioning["vault_provisioning"] = binding.clone();
+        let mut resume = json!(context);
+        resume["recorded_contribution"] = json!({
+            "contribution_id": Uuid::new_v4(),
+            "decision": "approve",
+            "mappings": [],
+            "vault_grants": [],
+            "vault_provisioning": {
+                "binding": binding,
+                "grant_lifetime": "until_revoked",
+                "provisioned_vaults": [{"key": "reports", "vault_id": Uuid::new_v4(), "adopted": false}]
+            }
+        });
+        let mut browser = json!(context);
+        browser["requested_fields"][0]["source"] = json!("browser_use");
+        let mut inconsistent = json!(context);
+        inconsistent["vault_provisioning"] = binding;
+        for data in [provisioning, inconsistent, resume, browser] {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path(
+                    "/publishers/seren-passwords/delegations/participant-context",
+                ))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": data })))
+                .expect(1)
+                .mount(&server)
+                .await;
+            let client = seren::Client::new(&server.uri()).unwrap();
+            let error = approve_delegation_contribution(
+                &client,
+                &user.private,
+                &signing.private,
+                "synthetic-capability",
+                &target,
+                &[],
+            )
+            .await
+            .unwrap_err();
+            assert!(error.message.contains("fresh launch link"), "{error:?}");
+            assert_eq!(server.received_requests().await.unwrap().len(), 1);
         }
     }
 
@@ -8998,23 +9337,28 @@ mod local_delegation_approval_tests {
                 .await;
 
             let client = seren::Client::new(&passwords.uri()).unwrap();
+            let choices = [DelegationFieldChoice {
+                environment_name: "OPENAI_API_KEY".into(),
+                vault_id,
+                item_id,
+                field: "api_key".into(),
+            }];
             let result = approve_delegation_contribution(
                 &client,
                 &user_kem.private,
                 &user_signing.private,
                 capability,
-                &[DelegationFieldChoice {
-                    environment_name: "OPENAI_API_KEY".to_string(),
-                    vault_id,
-                    item_id,
-                    field: "api_key".to_string(),
-                }],
+                &approval_target(&context),
+                &choices,
             )
             .await;
 
             if alter_nonce {
                 let error = result.unwrap_err();
-                assert!(error.message.contains("Nothing was signed"), "{error:?}");
+                assert!(
+                    error.message.contains("contribution was not signed"),
+                    "{error:?}"
+                );
             } else {
                 let view = result.unwrap();
                 assert_eq!(view.status, seren::DelegationPolicyRequestStatus::Approved);
@@ -9026,6 +9370,21 @@ mod local_delegation_approval_tests {
                     .body_json()
                     .unwrap();
                 assert_eq!(submitted.participant_capability, capability);
+                assert!(submitted.vault_provisioning.is_none());
+                let mut recorded = seren::DelegationRecordedContribution {
+                    contribution_id: submitted.contribution_id,
+                    decision: submitted.decision,
+                    mappings: submitted.mappings.clone(),
+                    vault_grants: submitted.vault_grants.clone(),
+                    vault_provisioning: None,
+                };
+                let fields = &context.requested_fields;
+                assert!(matches_recorded_approval(&recorded, &choices, fields));
+                recorded.mappings[0].item_id = Uuid::new_v4();
+                assert!(!matches_recorded_approval(&recorded, &choices, fields));
+                recorded.mappings[0].item_id = item_id;
+                recorded.vault_grants[0].access_level = seren::AccessLevel::Write;
+                assert!(!matches_recorded_approval(&recorded, &choices, fields));
                 assert_eq!(submitted.vault_grants.len(), 1);
                 assert_eq!(
                     submitted.vault_grants[0].access_level,
