@@ -19552,7 +19552,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Read an Employee run kind's service fee, minimum, recorded Owner share, and measured running costs by model. The service fee is charged once per completed task; model and compute costs are measured per run. average_price_atomic adds the current task fee to average running cost for one run, not a measured full-task total. A null or absent measured_cost means the current model has fewer than 10 measured runs. Requires an unrestricted direct Owner credential of the publishing organization; a run kind that bills running cost only has no fee to read until one is added.",
+        description = "Read an Employee run kind's service fee, optional per-order fee, minimum, recorded Owner share, and measured running costs by model. The service fee is charged once per completed task; model and compute costs are measured per run. average_price_atomic adds the current task fee to average running cost for one run, not a measured full-task total. A null or absent measured_cost means the current model has fewer than 10 measured runs. Requires an unrestricted direct Owner credential of the publishing organization; a cost-only run kind without a per-order fee has no fee to read until one is added.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn get_seren_agent_template_run_fee(
@@ -19571,7 +19571,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Set an Employee run kind's service fee for future task admissions after user authorization. run_fee_atomic is a nonnegative whole-cent amount in USD atomic units (1,000,000 = $1), at or above the current minimum. The service fee is charged once per completed task; running costs are additional and vary per run. Requires an unrestricted direct Owner credential of the publishing organization. On a run kind that bills running cost only, this adds a service fee. A fixed fee below the minimum is refused, and the refusal states the minimum. Tasks already admitted keep their price.",
+        description = "Set an Employee run kind's task service fee, per-order fee, or both for future task admissions and guarded orders after user authorization. Set at most one task-fee field: run_fee_atomic (a nonnegative whole-cent amount in USD atomic units, 1,000,000 = $1, at or above the current minimum) or run_fee_percent (1-100 percent of recorded running cost). Optional order_fee sets a per-order fee on guarded purchases using fixed_atomic (positive whole cents), basis_points (1-1,000, i.e. 0.01%-10% of a USD order total), or both; omitting order_fee leaves the current order fee unchanged, explicit order_fee: null removes it, and setting order_fee alone on a cost-only kind keeps the kind cost-only. The task service fee is charged once per completed task; running costs are additional and vary per run. Requires an unrestricted direct Owner credential of the publishing organization. On a cost-only kind, setting a task fee switches it to a fee kind. A fixed fee below the minimum is refused, and the refusal states the minimum. Tasks already admitted keep their price.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -19600,7 +19600,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Remove an Employee run kind's service fee after user authorization, so hirers pay running cost only. Applies to tasks admitted afterwards; tasks already admitted keep their price. Requires an unrestricted direct Owner credential of the publishing organization.",
+        description = "Remove an Employee run kind's task service fee after user authorization, so hirers pay running cost only; any configured per-order fee is kept (pass order_fee: null to set_seren_agent_template_run_fee to remove it). Applies to tasks admitted afterwards; tasks already admitted keep their price. Requires an unrestricted direct Owner credential of the publishing organization.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -19622,7 +19622,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Read an Employee run kind's service fee changes, newest first, with exact amounts, change times, and the Owner or minimum-change reason. A null or absent changed_by_user_id records a minimum increase without an Owner actor. Requires an unrestricted direct Owner credential of the publishing organization; a run kind that bills running cost only has no fee to read until one is added.",
+        description = "Read an Employee run kind's task service fee and per-order fee changes, newest first, with exact amounts, change times, and the Owner or minimum-change reason. A null or absent changed_by_user_id records a minimum increase without an Owner actor. Requires an unrestricted direct Owner credential of the publishing organization; a cost-only run kind without a per-order fee has no fee to read until one is added.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn list_seren_agent_template_run_fee_changes(
@@ -34088,6 +34088,89 @@ pub(crate) mod tests {
         );
         assert_eq!(proxy.received_requests().await.unwrap().len(), blocked);
         proxy.verify().await;
+    }
+
+    #[tokio::test]
+    async fn set_template_run_fee_sends_clears_and_omits_order_fee() {
+        use wiremock::{
+            Mock, MockServer, ResponseTemplate,
+            matchers::{body_json, header, method, path},
+        };
+        let organization_id = Uuid::from_u128(42);
+        let route = format!("/organizations/{organization_id}/templates/fee-test/fees/shopping");
+
+        for (request_wire, response_wire, expected_order_fee_key) in [
+            (
+                serde_json::json!({"order_fee": {"fixed_atomic": 300000, "basis_points": 250}}),
+                serde_json::json!({"data": {"atomic": 0, "usd": "$0.00",
+                    "order_fee": {"fixed_atomic": 300000, "basis_points": 250}}}),
+                Some(serde_json::json!({"fixed_atomic": 300000, "basis_points": 250})),
+            ),
+            (
+                serde_json::json!({"order_fee": null}),
+                serde_json::json!({"data": {"atomic": 0, "usd": "$0.00"}}),
+                Some(Value::Null),
+            ),
+            (
+                serde_json::json!({"run_fee_atomic": 500000}),
+                serde_json::json!({"data": {"atomic": 500000, "usd": "$0.50",
+                    "order_fee": {"fixed_atomic": 300000, "basis_points": 250}}}),
+                None,
+            ),
+            (
+                serde_json::json!({"run_fee_atomic": 500000, "order_fee": null}),
+                serde_json::json!({"data": {"atomic": 500000, "usd": "$0.50"}}),
+                Some(Value::Null),
+            ),
+        ] {
+            let proxy = MockServer::start().await;
+            Mock::given(method("PUT"))
+                .and(path(&route))
+                .and(header("authorization", "Bearer fee-owner-key"))
+                .and(body_json(request_wire.clone()))
+                .respond_with(ResponseTemplate::new(200).set_body_json(response_wire.clone()))
+                .expect(1)
+                .mount(&proxy)
+                .await;
+            let server = SerenMcpServer::new("fee-owner-key", &proxy.uri()).unwrap();
+            let input = serde_json::json!({
+                "organization_id": organization_id,
+                "slug": "fee-test",
+                "kind": "shopping",
+                "request": request_wire,
+            });
+            let params: SetSerenAgentTemplateRunFeeParams =
+                serde_json::from_value(input.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&params).unwrap(), input);
+            let result = server
+                .set_seren_agent_template_run_fee(Parameters(params), Extensions::default())
+                .await
+                .unwrap();
+            assert_eq!(template_catalog_result_json(result), response_wire);
+            let requests = proxy.received_requests().await.unwrap();
+            assert_eq!(requests.len(), 1);
+            let received: Value = requests[0].body_json().unwrap();
+            assert_eq!(received, request_wire);
+            assert_eq!(
+                received.as_object().unwrap().get("order_fee"),
+                expected_order_fee_key.as_ref()
+            );
+            proxy.verify().await;
+        }
+
+        // Unknown fields on the fee request or order_fee are rejected before HTTP.
+        for invalid in [
+            serde_json::json!({"unknown_field": 1}),
+            serde_json::json!({"order_fee": {"fixed_atomic": 300000, "extra": 1}}),
+        ] {
+            let input = serde_json::json!({
+                "organization_id": organization_id,
+                "slug": "fee-test",
+                "kind": "shopping",
+                "request": invalid,
+            });
+            assert!(serde_json::from_value::<SetSerenAgentTemplateRunFeeParams>(input).is_err());
+        }
     }
 
     #[tokio::test]

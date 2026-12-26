@@ -205,6 +205,40 @@ where
     Ok(Some(values))
 }
 
+/// Task fee and/or per-order fee settings for a run kind. At most one of
+/// `run_fee_atomic` or `run_fee_percent` may be set, and at least one field
+/// must be present.
+///
+/// `order_fee` distinguishes omission (`None`, keep current order fee), an
+/// explicit `null` (`Some(None)`, remove the order fee), and a supplied
+/// `OrderFee` (`Some(Some(fee))`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetManagedAgentRunFee {
+    /// Optional per-order fee for guarded purchases on this run kind. Omitting
+    /// this field leaves the current order fee unchanged; setting it to `null`
+    /// removes the order fee. Setting `order_fee` alone on a cost-only kind
+    /// keeps the kind cost-only.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
+    pub order_fee: Option<Option<crate::OrderFee>>,
+    /// A fixed fee per task in USD atomic units, in whole cents (multiples of
+    /// 10,000), at or above the run kind's minimum. On a cost-only kind, setting
+    /// a fee switches it to a fee kind. An active Owner model grant lowers the
+    /// fixed-fee floor to compute and wake costs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 0))]
+    pub run_fee_atomic: Option<i64>,
+    /// A fee of this whole-number percentage of each task's recorded running
+    /// cost, rounded down. The run kind's minimum does not apply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 100))]
+    pub run_fee_percent: Option<std::num::NonZeroU32>,
+}
+
 /// Changes to an OAuth provider. An omitted field stays unchanged.
 ///
 /// Double-option fields distinguish omission (`None`), an explicit null reset
