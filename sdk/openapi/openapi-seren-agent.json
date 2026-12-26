@@ -34523,6 +34523,36 @@
           }
         }
       },
+      "ManagedAgentOwnerNoticeCard": {
+        "type": "object",
+        "description": "One product card shown in a `report` notice email.",
+        "required": [
+          "image_url",
+          "name",
+          "price"
+        ],
+        "properties": {
+          "image_url": {
+            "type": "string",
+            "description": "HTTPS picture URL from an allowed host.",
+            "maxLength": 2048,
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "Product name, one nonblank line of 1 to 120 characters.",
+            "maxLength": 120,
+            "minLength": 1
+          },
+          "price": {
+            "type": "string",
+            "description": "Product price, one nonblank line of 1 to 40 characters.",
+            "maxLength": 40,
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
       "ManagedAgentOwnerNoticeKind": {
         "type": "string",
         "enum": [
@@ -34572,6 +34602,14 @@
             "description": "Plain-text message. A `report` body is at most 20,000 characters;\n`action_needed` and `update` bodies are at most 1,500 characters.",
             "maxLength": 20000,
             "minLength": 1
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManagedAgentOwnerNoticeCard"
+            },
+            "description": "Product cards shown with a `report` notice. Refused on any other kind.",
+            "maxItems": 12
           },
           "conversation_id": {
             "type": [
@@ -36156,6 +36194,10 @@
           "charge": {
             "$ref": "#/components/schemas/ManagedAgentRunKindCharge"
           },
+          "fee_requires_report": {
+            "type": "boolean",
+            "description": "When true, a completed task of this fee kind pays its service fee only\nwhen one of its runs sent a report notice."
+          },
           "key": {
             "$ref": "#/components/schemas/ManagedAgentRunKindKey"
           },
@@ -36222,6 +36264,10 @@
                 "format": "int64",
                 "description": "Initial running-cost reservation: the kind's 90th-percentile cost\nplus a cold wake, or $0.30 below 20 profiled runs. Not a typical\ncost, service fee, or maximum task price."
               },
+              "fee_requires_report": {
+                "type": "boolean",
+                "description": "When true, a completed task pays this service fee only when one of\nits runs sent a report notice."
+              },
               "key": {
                 "$ref": "#/components/schemas/ManagedAgentRunKindKey"
               },
@@ -36238,6 +36284,17 @@
               },
               "name": {
                 "type": "string"
+              },
+              "order_fee": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/OrderFee",
+                    "description": "Optional per-order fee for guarded purchases on this run kind."
+                  }
+                ]
               },
               "triggers": {
                 "type": "array",
@@ -36284,6 +36341,17 @@
               },
               "name": {
                 "type": "string"
+              },
+              "order_fee": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/OrderFee",
+                    "description": "Optional per-order fee for guarded purchases on this run kind."
+                  }
+                ]
               },
               "triggers": {
                 "type": "array",
@@ -42206,6 +42274,33 @@
           "script",
           "llm"
         ]
+      },
+      "OrderFee": {
+        "type": "object",
+        "description": "A run kind's per-order fee terms: a fixed USD amount in positive whole\ncents, a percentage of a USD order total in basis points (1 to 1,000, so\n0.01% to 10%), or both. At least one component must be set.",
+        "properties": {
+          "basis_points": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Percentage of a USD order total in hundredths of a percent (1 to\n1,000, so 0.01% to 10%).",
+            "maximum": 1000,
+            "minimum": 1
+          },
+          "fixed_atomic": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Fixed per-order fee in USD atomic units, in positive whole cents\n(multiples of 10,000).",
+            "multipleOf": 10000,
+            "minimum": 10000
+          }
+        },
+        "additionalProperties": false
       },
       "OrganizationInstructionDocument": {
         "type": "object",

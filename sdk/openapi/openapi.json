@@ -15800,7 +15800,7 @@
         "tags": [
           "managed-agent-templates"
         ],
-        "summary": "Read a fee run kind's service price and expected cost. Cost-only kinds have no fee resource.",
+        "summary": "Read a run kind's configured service fee and/or per-order fee and expected cost. Cost-only kinds without an order fee have no fee resource.",
         "operationId": "get_managed_agent_run_fee",
         "parameters": [
           {
@@ -15834,7 +15834,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The run kind's current fixed or percentage fee and its minimum",
+            "description": "The run kind's current task fee and/or per-order fee and its minimum",
             "content": {
               "application/json": {
                 "schema": {
@@ -15850,7 +15850,7 @@
             "description": "An unrestricted direct Owner credential of the organization is required, the organization does not publish the managed agent, or the managed agent is suspended"
           },
           "404": {
-            "description": "Managed agent or run kind not found, or the kind has no service fee (`managed_agent_run_fee_not_applicable`)"
+            "description": "Managed agent or run kind not found, or the kind has no configured fee (`managed_agent_run_fee_not_applicable`)"
           }
         },
         "security": [
@@ -15863,7 +15863,7 @@
         "tags": [
           "managed-agent-templates"
         ],
-        "summary": "Set a run kind's additive service price for future admissions: a fixed fee per task, or a percentage of each task's recorded running cost. On a cost-only kind, this switches it to a fee kind.",
+        "summary": "Set a run kind's task service fee, per-order fee, or both for future admissions and orders. On a cost-only kind, setting a task fee switches it to a fee kind, while setting `order_fee` alone keeps it cost-only.",
         "operationId": "set_managed_agent_run_fee",
         "parameters": [
           {
@@ -15907,17 +15907,17 @@
         },
         "responses": {
           "200": {
-            "description": "The run kind's current fee",
+            "description": "The run kind's current task fee and optional per-order fee",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DataResponse_ManagedAgentRunFeeAmount"
+                  "$ref": "#/components/schemas/DataResponse_ManagedAgentRunFeeSetting"
                 }
               }
             }
           },
           "400": {
-            "description": "Exactly one of a fixed amount in nonnegative whole cents or a whole-number percentage from 1 to 100 is required"
+            "description": "At most one task-fee field (nonnegative whole cents or whole-number percentage from 1 to 100), a valid order_fee (positive whole cents and/or 1 to 1,000 basis points, or null to remove), and at least one field in all are required"
           },
           "401": {
             "description": "Authentication required"
@@ -15942,7 +15942,7 @@
         "tags": [
           "managed-agent-templates"
         ],
-        "summary": "Remove a run kind's service fee so future admissions bill running cost only.",
+        "summary": "Remove a run kind's task service fee so future admissions bill running cost only; any configured per-order fee is kept.",
         "operationId": "delete_managed_agent_run_fee",
         "parameters": [
           {
@@ -16000,7 +16000,7 @@
         "tags": [
           "managed-agent-templates"
         ],
-        "summary": "List a fee run kind's service fee changes, newest first. Cost-only kinds have no fee resource.",
+        "summary": "List a run kind's task-fee and per-order-fee changes, newest first. Cost-only kinds without an order fee have no fee resource.",
         "operationId": "list_managed_agent_run_fee_changes",
         "parameters": [
           {
@@ -16050,7 +16050,7 @@
             "description": "An unrestricted direct Owner credential of the organization is required, the organization does not publish the managed agent, or the managed agent is suspended"
           },
           "404": {
-            "description": "Managed agent or run kind not found, or the kind has no service fee (`managed_agent_run_fee_not_applicable`)"
+            "description": "Managed agent or run kind not found, or the kind has no configured fee (`managed_agent_run_fee_not_applicable`)"
           }
         },
         "security": [
@@ -29496,6 +29496,17 @@
           "pkce_required": {
             "type": "boolean"
           },
+          "request_signing": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RequestSigning",
+                "description": "Optional request signing configuration for token endpoints and upstream API calls."
+              }
+            ]
+          },
           "revocation_auth": {
             "$ref": "#/components/schemas/RevocationAuth",
             "description": "How a connection's token is sent to `revocation_url`: `form_token` (the default, a form\nfield named `token` holding the refresh token, or the access token when there is none) or\n`bearer` (the access token in a Bearer header with no body).\n`form_token_client_auth` sends the token form and authenticates the app using\n`token_endpoint_auth_method` (`client_secret_basic` or `client_secret_post`)."
@@ -35594,7 +35605,7 @@
           }
         }
       },
-      "DataResponse_ManagedAgentRunFeeAmount": {
+      "DataResponse_ManagedAgentRunFeeSetting": {
         "type": "object",
         "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
         "required": [
@@ -35603,7 +35614,7 @@
         "properties": {
           "data": {
             "type": "object",
-            "description": "A configured run-kind fee in USD atomic units and display currency. A\npercentage fee has `atomic` 0 and its `percent` set.",
+            "description": "The run kind's current task fee and optional per-order fee.",
             "required": [
               "atomic",
               "usd"
@@ -35611,7 +35622,19 @@
             "properties": {
               "atomic": {
                 "type": "integer",
-                "format": "int64"
+                "format": "int64",
+                "description": "Fixed task service fee in USD atomic units; 0 for a percentage task fee\nor a cost-only kind."
+              },
+              "order_fee": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/OrderFee",
+                    "description": "Optional per-order fee for guarded purchases on this run kind."
+                  }
+                ]
               },
               "percent": {
                 "type": [
@@ -35619,7 +35642,7 @@
                   "null"
                 ],
                 "format": "int32",
-                "description": "The fee as a whole-number percentage of each task's recorded running\ncost, rounded down; absent for a fixed fee.",
+                "description": "Task service fee as a whole-number percentage of each task's recorded\nrunning cost, rounded down; absent for a fixed fee or a cost-only kind.",
                 "maximum": 100,
                 "minimum": 1
               },
@@ -35665,7 +35688,7 @@
               "atomic": {
                 "type": "integer",
                 "format": "int64",
-                "description": "The additive fixed service fee for a fee kind; 0 for a percentage fee."
+                "description": "The additive fixed service fee for a fee kind; 0 for a percentage fee or\na cost-only kind."
               },
               "charge": {
                 "$ref": "#/components/schemas/ManagedAgentRunKindCharge"
@@ -35695,10 +35718,21 @@
               "name": {
                 "type": "string"
               },
+              "order_fee": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/OrderFee",
+                    "description": "Optional per-order fee for guarded purchases on this run kind."
+                  }
+                ]
+              },
               "owner_share_atomic": {
                 "type": "integer",
                 "format": "int64",
-                "description": "The publishing organization's 70% of the current fixed task service\nfee; 0 for a percentage fee, whose amount follows each task's cost."
+                "description": "The publishing organization's 70% of the current fixed task service\nfee; 0 for a percentage fee or a cost-only kind."
               },
               "percent": {
                 "type": [
@@ -35706,7 +35740,7 @@
                   "null"
                 ],
                 "format": "int32",
-                "description": "The service fee as a whole-number percentage of each task's recorded\nrunning cost; absent for a fixed fee.",
+                "description": "The service fee as a whole-number percentage of each task's recorded\nrunning cost; absent for a fixed fee or a cost-only kind.",
                 "maximum": 100,
                 "minimum": 1
               },
@@ -37513,6 +37547,17 @@
               },
               "pkce_required": {
                 "type": "boolean"
+              },
+              "request_signing": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RequestSigning",
+                    "description": "Optional request signing configuration for token endpoints and upstream API calls."
+                  }
+                ]
               },
               "revocation_auth": {
                 "type": "string",
@@ -44740,7 +44785,7 @@
             "type": "array",
             "items": {
               "type": "object",
-              "description": "One change of a run kind's service fee. A percentage side has its\n`*_atomic` 0 and its `*_percent` present.",
+              "description": "One change of a run kind's task fee or per-order fee. A percentage task-fee\nside has its `*_atomic` 0 and its `*_percent` present; an order-fee change\nhas its `*_atomic` 0 and its `*_order_fee` field(s) present.",
               "required": [
                 "changed_at",
                 "previous_atomic",
@@ -44764,6 +44809,16 @@
                   "type": "integer",
                   "format": "int64"
                 },
+                "current_order_fee": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrderFee"
+                    }
+                  ]
+                },
                 "current_percent": {
                   "type": [
                     "integer",
@@ -44774,6 +44829,16 @@
                 "previous_atomic": {
                   "type": "integer",
                   "format": "int64"
+                },
+                "previous_order_fee": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrderFee"
+                    }
+                  ]
                 },
                 "previous_percent": {
                   "type": [
@@ -45234,6 +45299,17 @@
                 },
                 "pkce_required": {
                   "type": "boolean"
+                },
+                "request_signing": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestSigning",
+                      "description": "Optional request signing configuration for token endpoints and upstream API calls."
+                    }
+                  ]
                 },
                 "revocation_auth": {
                   "type": "string",
@@ -53563,7 +53639,7 @@
       },
       "ManagedAgentRunFeeChange": {
         "type": "object",
-        "description": "One change of a run kind's service fee. A percentage side has its\n`*_atomic` 0 and its `*_percent` present.",
+        "description": "One change of a run kind's task fee or per-order fee. A percentage task-fee\nside has its `*_atomic` 0 and its `*_percent` present; an order-fee change\nhas its `*_atomic` 0 and its `*_order_fee` field(s) present.",
         "required": [
           "changed_at",
           "previous_atomic",
@@ -53587,6 +53663,16 @@
             "type": "integer",
             "format": "int64"
           },
+          "current_order_fee": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OrderFee"
+              }
+            ]
+          },
           "current_percent": {
             "type": [
               "integer",
@@ -53597,6 +53683,16 @@
           "previous_atomic": {
             "type": "integer",
             "format": "int64"
+          },
+          "previous_order_fee": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OrderFee"
+              }
+            ]
           },
           "previous_percent": {
             "type": [
@@ -53618,6 +53714,45 @@
           "minimum"
         ]
       },
+      "ManagedAgentRunFeeSetting": {
+        "type": "object",
+        "description": "The run kind's current task fee and optional per-order fee.",
+        "required": [
+          "atomic",
+          "usd"
+        ],
+        "properties": {
+          "atomic": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Fixed task service fee in USD atomic units; 0 for a percentage task fee\nor a cost-only kind."
+          },
+          "order_fee": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OrderFee",
+                "description": "Optional per-order fee for guarded purchases on this run kind."
+              }
+            ]
+          },
+          "percent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Task service fee as a whole-number percentage of each task's recorded\nrunning cost, rounded down; absent for a fixed fee or a cost-only kind.",
+            "maximum": 100,
+            "minimum": 1
+          },
+          "usd": {
+            "type": "string"
+          }
+        }
+      },
       "ManagedAgentRunFeeView": {
         "type": "object",
         "description": "One run kind's amount and expected cost; a fixed fee cannot price below that cost.",
@@ -53635,7 +53770,7 @@
           "atomic": {
             "type": "integer",
             "format": "int64",
-            "description": "The additive fixed service fee for a fee kind; 0 for a percentage fee."
+            "description": "The additive fixed service fee for a fee kind; 0 for a percentage fee or\na cost-only kind."
           },
           "charge": {
             "$ref": "#/components/schemas/ManagedAgentRunKindCharge"
@@ -53665,10 +53800,21 @@
           "name": {
             "type": "string"
           },
+          "order_fee": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OrderFee",
+                "description": "Optional per-order fee for guarded purchases on this run kind."
+              }
+            ]
+          },
           "owner_share_atomic": {
             "type": "integer",
             "format": "int64",
-            "description": "The publishing organization's 70% of the current fixed task service\nfee; 0 for a percentage fee, whose amount follows each task's cost."
+            "description": "The publishing organization's 70% of the current fixed task service\nfee; 0 for a percentage fee or a cost-only kind."
           },
           "percent": {
             "type": [
@@ -53676,7 +53822,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "The service fee as a whole-number percentage of each task's recorded\nrunning cost; absent for a fixed fee.",
+            "description": "The service fee as a whole-number percentage of each task's recorded\nrunning cost; absent for a fixed fee or a cost-only kind.",
             "maximum": 100,
             "minimum": 1
           },
@@ -53700,6 +53846,10 @@
         "properties": {
           "charge": {
             "$ref": "#/components/schemas/ManagedAgentRunKindCharge"
+          },
+          "fee_requires_report": {
+            "type": "boolean",
+            "description": "When true, a completed task of this fee kind pays its service fee only\nwhen one of its runs sent a report notice."
           },
           "key": {
             "$ref": "#/components/schemas/ManagedAgentRunKindKey"
@@ -53780,6 +53930,17 @@
           },
           "name": {
             "type": "string"
+          },
+          "order_fee": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OrderFee",
+                "description": "Optional per-order fee for guarded purchases on this run kind."
+              }
+            ]
           },
           "owner_share_atomic": {
             "type": [
@@ -57418,6 +57579,17 @@
           "pkce_required": {
             "type": "boolean"
           },
+          "request_signing": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RequestSigning",
+                "description": "Optional request signing configuration for token endpoints and upstream API calls."
+              }
+            ]
+          },
           "revocation_auth": {
             "type": "string",
             "description": "How a connection's token is sent to `revocation_url`: `form_token`, `form_token_client_auth`, or `bearer`.",
@@ -57655,6 +57827,33 @@
           "employer_approves",
           "waiting"
         ]
+      },
+      "OrderFee": {
+        "type": "object",
+        "description": "A run kind's per-order fee terms: a fixed USD amount in positive whole\ncents, a percentage of a USD order total in basis points (1 to 1,000, so\n0.01% to 10%), or both. At least one component must be set.",
+        "properties": {
+          "basis_points": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Percentage of a USD order total in hundredths of a percent (1 to\n1,000, so 0.01% to 10%).",
+            "maximum": 1000,
+            "minimum": 1
+          },
+          "fixed_atomic": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Fixed per-order fee in USD atomic units, in positive whole cents\n(multiples of 10,000).",
+            "multipleOf": 10000,
+            "minimum": 10000
+          }
+        },
+        "additionalProperties": false
       },
       "OrderedIntroVideo": {
         "allOf": [
@@ -61128,6 +61327,13 @@
           {
             "type": "object",
             "properties": {
+              "code": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Stable code for the refusal, when Seren has one more specific than the\n402 status. `error` holds its sentence."
+              },
               "seren": {
                 "oneOf": [
                   {
@@ -65124,6 +65330,95 @@
           "thing_first"
         ]
       },
+      "RequestSigning": {
+        "type": "object",
+        "description": "Optional request signing configuration for an OAuth provider.",
+        "required": [
+          "scheme",
+          "app_key_param",
+          "timestamp_param",
+          "token_param",
+          "sign_method_param",
+          "signature_param"
+        ],
+        "properties": {
+          "allowed_hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional list of lowercase hostnames permitted for signed API calls. When omitted or empty,\nsigned API calls are restricted to the hosts declared in `token_url` and `refresh_url`\n(plus `connection_api_base` when configured)."
+          },
+          "app_key_param": {
+            "type": "string",
+            "description": "Parameter name carrying the application key.",
+            "example": "app_key"
+          },
+          "code_param": {
+            "type": "string",
+            "description": "Parameter name carrying the authorization code during token exchange (defaults to `code`).",
+            "example": "code"
+          },
+          "path_prefix": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional leading URL path prefix stripped before signing (for example `/rest`).",
+            "example": "/rest"
+          },
+          "refresh_token_param": {
+            "type": "string",
+            "description": "Parameter name carrying the refresh token during token renewal (defaults to `refresh_token`).",
+            "example": "refresh_token"
+          },
+          "refresh_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional separate URL for token renewal; when omitted, renewal uses `token_url`.",
+            "example": "https://api.example.com/rest/auth/token/refresh"
+          },
+          "scheme": {
+            "$ref": "#/components/schemas/RequestSigningScheme",
+            "description": "Signing form (`sorted_params_hmac_sha256`)."
+          },
+          "sign_method_param": {
+            "type": "string",
+            "description": "Parameter name carrying the signing method indicator.",
+            "example": "sign_method"
+          },
+          "sign_method_value": {
+            "type": "string",
+            "description": "Value sent in `sign_method_param` (defaults to `sha256`).",
+            "example": "sha256"
+          },
+          "signature_param": {
+            "type": "string",
+            "description": "Parameter name carrying the computed signature.",
+            "example": "sign"
+          },
+          "timestamp_param": {
+            "type": "string",
+            "description": "Parameter name carrying the request timestamp in Unix milliseconds.",
+            "example": "timestamp"
+          },
+          "token_param": {
+            "type": "string",
+            "description": "Parameter name carrying the user's access token on upstream API calls.",
+            "example": "access_token"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RequestSigningScheme": {
+        "type": "string",
+        "description": "Request signing algorithm for OAuth token endpoints and upstream API calls.",
+        "enum": [
+          "sorted_params_hmac_sha256"
+        ]
+      },
       "RequiredConnectorRef": {
         "type": "object",
         "description": "Reference to a connector the catalog item depends on. `kind` is optional\nmetadata for UI grouping or provider-specific platform hints\n(gmail|slack|browser|telegram|...). The connector itself is resolved by\n`name` against the org's connector inventory at apply time. Messaging\nchannel entries remain provider-defined: Seren's deployment contract uses\nconnector tool refs with capability/scopes metadata rather than a closed\nchannel enum.",
@@ -66794,8 +67089,19 @@
       },
       "SetManagedAgentRunFee": {
         "type": "object",
-        "description": "Exactly one of `run_fee_atomic` or `run_fee_percent`.",
+        "description": "Task fee and/or per-order fee settings for a run kind. At most one of\n`run_fee_atomic` or `run_fee_percent` may be set, and at least one field\nmust be present.",
         "properties": {
+          "order_fee": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OrderFee",
+                "description": "Optional per-order fee for guarded purchases on this run kind. Omitting\nthis field leaves the current order fee unchanged; setting it to `null`\nremoves the order fee. Setting `order_fee` alone on a cost-only kind\nkeeps the kind cost-only."
+              }
+            ]
+          },
           "run_fee_atomic": {
             "type": [
               "integer",
@@ -69471,6 +69777,17 @@
             "type": [
               "boolean",
               "null"
+            ]
+          },
+          "request_signing": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RequestSigning",
+                "description": "Omitted keeps the request signing configuration; null clears it."
+              }
             ]
           },
           "revocation_auth": {

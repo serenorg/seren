@@ -30211,6 +30211,10 @@
                 "format": "int64",
                 "description": "Initial running-cost reservation: the kind's 90th-percentile cost\nplus a cold wake, or $0.30 below 20 profiled runs. Not a typical\ncost, service fee, or maximum task price."
               },
+              "fee_requires_report": {
+                "type": "boolean",
+                "description": "When true, a completed task pays this service fee only when one of\nits runs sent a report notice."
+              },
               "key": {
                 "$ref": "#/components/schemas/ManagedAgentRunKindKey"
               },
@@ -30227,6 +30231,17 @@
               },
               "name": {
                 "type": "string"
+              },
+              "order_fee": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/OrderFee",
+                    "description": "Optional per-order fee for guarded purchases on this run kind."
+                  }
+                ]
               },
               "triggers": {
                 "type": "array",
@@ -30273,6 +30288,17 @@
               },
               "name": {
                 "type": "string"
+              },
+              "order_fee": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/OrderFee",
+                    "description": "Optional per-order fee for guarded purchases on this run kind."
+                  }
+                ]
               },
               "triggers": {
                 "type": "array",
@@ -32118,6 +32144,33 @@
           "script",
           "llm"
         ]
+      },
+      "OrderFee": {
+        "type": "object",
+        "description": "A run kind's per-order fee terms: a fixed USD amount in positive whole\ncents, a percentage of a USD order total in basis points (1 to 1,000, so\n0.01% to 10%), or both. At least one component must be set.",
+        "properties": {
+          "basis_points": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Percentage of a USD order total in hundredths of a percent (1 to\n1,000, so 0.01% to 10%).",
+            "maximum": 1000,
+            "minimum": 1
+          },
+          "fixed_atomic": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Fixed per-order fee in USD atomic units, in positive whole cents\n(multiples of 10,000).",
+            "multipleOf": 10000,
+            "minimum": 10000
+          }
+        },
+        "additionalProperties": false
       },
       "OrganizationMemoryCapturePolicy": {
         "type": "object",

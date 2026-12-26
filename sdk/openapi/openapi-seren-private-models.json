@@ -1051,6 +1051,13 @@
           {
             "type": "object",
             "properties": {
+              "code": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Stable code for the refusal, when Seren has one more specific than the\n402 status. `error` holds its sentence."
+              },
               "seren": {
                 "oneOf": [
                   {
