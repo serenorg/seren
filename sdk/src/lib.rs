@@ -2419,6 +2419,7 @@ mod tests {
             }]
         });
         wire["data"][0]["catalog"]["free_to_hirer"] = json!(false);
+        wire["data"][0]["shopping_entry"] = json!(false);
         wire
     }
 
