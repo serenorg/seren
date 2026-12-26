@@ -122,6 +122,9 @@ fn decode_gateway<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, PublisherError
     if !(200..300).contains(&status) {
         return Err(publisher_error(status, body.as_ref().ok()));
     }
+    if data.contains_key("body_base64") {
+        return Err(mismatch(Some(status)));
+    }
     let body = body.map_err(|_| mismatch(Some(status)))?;
     if body.is_null() && status != 204 {
         return Err(mismatch(Some(status)));
@@ -179,11 +182,14 @@ where
     }
 }
 
-/// Recover exact file bytes from a generated publisher download without retrying.
+/// Read a generated publisher download without retrying.
 ///
 /// Wrap `download_attachment`, `download_thumbnail`, or `skill_md` with this
 /// function. Gateway JSON is decoded using `body_base64` or a textual `body`;
-/// direct non-JSON binary/text replies pass through. Never log raw responses.
+/// JSON responses must be envelopes. Other media types pass through unless
+/// they resemble an envelope (a data object with a status field). For JSON
+/// files, only a base64 payload preserves the original bytes through a JSON
+/// gateway. Never log raw responses.
 pub async fn publisher_bytes_result<E: std::fmt::Debug>(
     result: Result<crate::ResponseValue<crate::ByteStream>, crate::Error<E>>,
 ) -> Result<Vec<u8>, PublisherError> {
@@ -350,6 +356,28 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn typed_successes_reject_binary_gateway_bodies() {
+        for status in [200, 201, 204] {
+            let mut envelope: Value =
+                serde_json::from_str(&gateway(status, json!({"data":{"status":"ok"}}))).unwrap();
+            envelope["data"]["body_base64"] = json!("cHJpdmF0ZQ==");
+            let bytes = serde_json::to_vec(&envelope).unwrap();
+            let error =
+                decode_gateway::<crate::SerenStorageDataResponseHealthStatus>(&bytes).unwrap_err();
+            assert_eq!(error.kind, PublisherErrorKind::ClientContractMismatch);
+            assert_eq!(error.status, Some(status));
+        }
+        for body in [Value::Null, json!("")] {
+            let mut envelope: Value = serde_json::from_str(&gateway(204, body)).unwrap();
+            envelope["data"]["body_base64"] = json!("cHJpdmF0ZQ==");
+            let error = decode_gateway::<()>(&serde_json::to_vec(&envelope).unwrap()).unwrap_err();
+            assert_eq!(error.kind, PublisherErrorKind::ClientContractMismatch);
+            assert_eq!(error.status, Some(204));
+        }
+    }
+
     #[test]
     fn non_success_statuses_preserve_only_bounded_safe_service_diagnostics() {
         for status in [100, 199, 300, 302, 400, 404, 409, 500, 599] {

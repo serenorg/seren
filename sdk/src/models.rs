@@ -9,7 +9,7 @@ pub struct ManagedDeploymentReadResponse {
 }
 
 /// Changes the named profile fields; omitted fields retain their stored value.
-/// Text can be cleared with null, and lists can be cleared with an empty list.
+/// Nullable settings can be cleared with null, and lists with an empty list.
 /// `display_name` renames the managed agent template and can't be null.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -17,10 +17,17 @@ pub struct PutManagedAgentTemplateProfile {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "deserialize_optional_list::<_, _, 8>"
+        deserialize_with = "deserialize_optional_list::<_, _, 64>"
     )]
-    #[schemars(with = "Vec<crate::CapabilityLabel>", length(max = 8))]
+    #[schemars(with = "Vec<crate::CapabilityLabel>", length(max = 64))]
     pub capabilities: Option<Vec<crate::CapabilityLabel>>,
+    /// All three catalog colors; null removes the custom colors.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
+    pub colors: Option<Option<crate::ManagedAgentTemplateColors>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -51,7 +58,20 @@ pub struct PutManagedAgentTemplateProfile {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "deserialize_double_option"
     )]
+    pub greeting: Option<Option<crate::Greeting>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
     pub job_title: Option<Option<crate::JobTitle>>,
+    /// Public page address; null restores the unchanged template slug.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
+    pub page_slug: Option<Option<crate::PageSlug>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -66,6 +86,34 @@ pub struct PutManagedAgentTemplateProfile {
         deserialize_with = "deserialize_double_option"
     )]
     pub specialty: Option<Option<crate::Specialty>>,
+    /// Reply address word lists and order; null restores Seren's defaults.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
+    pub reply_words: Option<Option<crate::ManagedAgentTemplateReplyWords>>,
+    /// Skill keys aligned with capabilities; an empty list removes the keys.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_optional_list::<_, _, 64>"
+    )]
+    #[schemars(with = "Vec<crate::SkillSlug>", length(max = 64))]
+    pub skill_slugs: Option<Vec<crate::SkillSlug>>,
+    /// Both task and day defaults; null restores Seren's computed limits.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
+    pub spend_limit_defaults: Option<Option<crate::SpendLimitDefaults>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
+    pub spoken_language: Option<Option<crate::SpokenLanguage>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -80,13 +128,20 @@ pub struct PutManagedAgentTemplateProfile {
     )]
     #[schemars(with = "Option<String>", length(min = 1, max = 300))]
     pub standing_reminder: Option<Option<String>>,
+    /// The complete "Why" section; null removes it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
+    pub why: Option<Option<crate::ManagedAgentTemplateWhy>>,
     /// Each tool at most once, in the order the card shows them.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "deserialize_optional_list::<_, _, 15>"
+        deserialize_with = "deserialize_optional_list::<_, _, 17>"
     )]
-    #[schemars(with = "Vec<crate::ManagedAgentTemplateTool>", length(max = 15))]
+    #[schemars(with = "Vec<crate::ManagedAgentTemplateTool>", length(max = 17))]
     pub works_in: Option<Vec<crate::ManagedAgentTemplateTool>>,
 }
 
@@ -646,9 +701,75 @@ mod template_profile_patch_tests {
     }
 
     #[test]
+    fn profile_patch_preserves_current_catalog_settings_and_resets() {
+        let describing = (0..16)
+            .map(|index| format!("kind{}", char::from(b'a' + index)))
+            .collect::<Vec<_>>();
+        let things = (0..48)
+            .map(|index| {
+                format!(
+                    "thing{}{}",
+                    char::from(b'a' + index / 26),
+                    char::from(b'a' + index % 26)
+                )
+            })
+            .collect::<Vec<_>>();
+        let reply_words = json!({
+            "describing": describing, "things": things, "order": "thing_first"
+        });
+        let supplied = json!({
+            "colors": {"from": "#123456", "to": "#abcdef", "ink": "#FFFFFF"},
+            "greeting": "Hello, how can I help?",
+            "page_slug": "research-partner",
+            "reply_words": reply_words,
+            "skill_slugs": ["research"],
+            "capabilities": ["Research"],
+            "spend_limit_defaults": {"per_task_atomic": 2000000, "per_day_atomic": 10000000},
+            "spoken_language": "fr",
+            "why": {"name": "Research Partner", "reasons": ["Find primary sources"]}
+        });
+        let decoded: PutManagedAgentTemplateProfile =
+            serde_json::from_value(supplied.clone()).unwrap();
+        assert_eq!(serde_json::to_value(decoded).unwrap(), supplied);
+
+        let omitted: PutManagedAgentTemplateProfile = serde_json::from_value(json!({})).unwrap();
+        assert!(omitted.colors.is_none());
+        assert!(omitted.greeting.is_none());
+        assert!(omitted.page_slug.is_none());
+        assert!(omitted.reply_words.is_none());
+        assert!(omitted.skill_slugs.is_none());
+        assert!(omitted.spend_limit_defaults.is_none());
+        assert!(omitted.spoken_language.is_none());
+        assert!(omitted.why.is_none());
+
+        let resets = json!({
+            "colors": null, "greeting": null, "page_slug": null, "reply_words": null,
+            "skill_slugs": [], "spend_limit_defaults": null, "spoken_language": null, "why": null
+        });
+        let cleared: PutManagedAgentTemplateProfile =
+            serde_json::from_value(resets.clone()).unwrap();
+        assert!(matches!(cleared.colors, Some(None)));
+        assert!(matches!(cleared.greeting, Some(None)));
+        assert!(matches!(cleared.page_slug, Some(None)));
+        assert!(matches!(cleared.reply_words, Some(None)));
+        assert!(matches!(cleared.spend_limit_defaults, Some(None)));
+        assert!(matches!(cleared.spoken_language, Some(None)));
+        assert!(matches!(cleared.why, Some(None)));
+        assert_eq!(cleared.skill_slugs.as_ref().unwrap().len(), 0);
+        assert_eq!(serde_json::to_value(cleared).unwrap(), resets);
+    }
+
+    #[test]
     fn profile_patch_rejects_null_non_null_fields_and_closed_wire_values() {
         for wire in [
             json!({"capabilities": null}),
+            json!({"skill_slugs": null}),
+            json!({"skill_slugs": ["Uppercase"]}),
+            json!({"colors": {"from": "#123456", "to": "#abcdef"}}),
+            json!({"greeting": ""}),
+            json!({"page_slug": "not_a_slug"}),
+            json!({"spoken_language": "unknown"}),
+            json!({"why": {"name": "Research Partner"}}),
             json!({"example_tasks": null}),
             json!({"works_in": null}),
             json!({"pronouns": null}),
@@ -671,11 +792,18 @@ mod template_profile_patch_tests {
 
     #[test]
     fn profile_patch_enforces_named_text_and_list_bounds() {
-        for (field, maximum) in [("capabilities", 8), ("example_tasks", 3), ("works_in", 15)] {
+        for (field, maximum) in [
+            ("capabilities", 64),
+            ("example_tasks", 3),
+            ("skill_slugs", 64),
+            ("works_in", 17),
+        ] {
             let items = if field == "works_in" {
                 vec![
                     "1password",
+                    "addepar",
                     "arkham",
+                    "aws",
                     "canva",
                     "discord",
                     "gmail",
@@ -690,6 +818,8 @@ mod template_profile_patch_tests {
                     "slack",
                     "whatsapp",
                 ]
+            } else if field == "skill_slugs" {
+                vec!["research"; maximum]
             } else {
                 vec!["Research"; maximum]
             };
@@ -697,10 +827,10 @@ mod template_profile_patch_tests {
             let decoded: PutManagedAgentTemplateProfile =
                 serde_json::from_value(at_limit.clone()).unwrap();
             assert_eq!(serde_json::to_value(decoded).unwrap(), at_limit);
-            let item = if field == "works_in" {
-                "slack"
-            } else {
-                "Research"
+            let item = match field {
+                "works_in" => "slack",
+                "skill_slugs" => "research",
+                _ => "Research",
             };
             let oversized = json!({field: vec![item; maximum + 1]});
             assert!(serde_json::from_value::<PutManagedAgentTemplateProfile>(oversized).is_err());
@@ -709,6 +839,9 @@ mod template_profile_patch_tests {
             ("job_title", 60, false),
             ("tagline", 120, false),
             ("description", 2000, false),
+            ("greeting", 300, false),
+            ("page_slug", 63, false),
+            ("skill_slugs", 64, true),
             ("capabilities", 160, true),
             ("example_tasks", 80, true),
         ] {
@@ -745,7 +878,12 @@ mod template_profile_patch_tests {
                 .is_none_or(|required| required.as_array().unwrap().is_empty())
         );
         assert_eq!(schema["additionalProperties"], false);
-        for (field, maximum) in [("capabilities", 8), ("example_tasks", 3), ("works_in", 15)] {
+        for (field, maximum) in [
+            ("capabilities", 64),
+            ("example_tasks", 3),
+            ("skill_slugs", 64),
+            ("works_in", 17),
+        ] {
             assert_eq!(schema["properties"][field]["type"], "array");
             assert_eq!(schema["properties"][field]["maxItems"], maximum);
         }
