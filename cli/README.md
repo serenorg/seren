@@ -92,8 +92,8 @@ seren agent private-models list
 seren agent cloud overview
 seren agent cloud approvals list --limit 20
 
-# Create an isolated branch for development (save your project's ID first)
-PROJECT_ID=$(seren -o json projects list | jq -r '.data[0].id')
+# Create a project and an isolated branch for development
+PROJECT_ID=$(seren -o json projects create --name my-project --region us-east-1 | jq -r '.id')
 seren branches --project-id "$PROJECT_ID" create --name feature-auth
 
 # Initialize an env file with a database URL

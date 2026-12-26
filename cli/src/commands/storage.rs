@@ -147,7 +147,7 @@ pub async fn upload_object(
         .headers()
         .get(ETAG)
         .and_then(|value| value.to_str().ok())
-        .map(|value| value.trim().trim_matches('"').to_string())
+        .map(unquote_etag)
         .filter(|value| !value.is_empty());
 
     let confirmed = storage_gateway_data(
@@ -221,12 +221,17 @@ pub async fn download_object(
     Ok(())
 }
 
+fn unquote_etag(value: &str) -> String {
+    value.trim().trim_matches('"').to_string()
+}
+
 pub async fn confirm_object(
     bucket_slug: &str,
     object_id: Uuid,
     etag: Option<String>,
     ctx: &CommandContext,
 ) -> Result<()> {
+    let etag = etag.as_deref().map(unquote_etag);
     let response = storage_gateway_data(
         ctx.client()
             .await?
@@ -538,7 +543,9 @@ mod tests {
                 )
                 .await
             }
-            "confirm_upload" => confirm_object("files", id, Some("verified".into()), ctx).await,
+            "confirm_upload" => {
+                confirm_object("files", id, Some(r#""verified""#.into()), ctx).await
+            }
             "download_object" => download_object("files", KEY, dir.join("output"), ctx).await,
             "delete_object" => delete_object("files", id, ctx).await,
             "delete_by_key" => delete_object_by_key("files", KEY, ctx).await,

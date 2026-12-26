@@ -45,6 +45,8 @@ const AGENT_DIRS: &[(&str, &str)] = &[
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SkillIndex {
+    #[serde(default)]
+    pub catalog_id: String,
     pub skills: Vec<SkillEntry>,
     pub fetched_at: i64,
 }
@@ -275,6 +277,11 @@ struct SkillsCatalog {
 }
 
 impl SkillsCatalog {
+    fn catalog_id(&self) -> String {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(self.api_base.as_bytes()))
+    }
+
     fn new(api_base: &str) -> Result<Self> {
         Self::with_client(api_base, reqwest::Client::builder())
     }
@@ -745,7 +752,10 @@ fn save_index(index: &SkillIndex) -> Result<()> {
 }
 
 async fn fetch_or_load_index(catalog: &SkillsCatalog, refresh: bool) -> Result<SkillIndex> {
-    if !refresh && let Some(index) = load_cached_index()? {
+    if !refresh
+        && let Some(index) = load_cached_index()?
+        && index.catalog_id == catalog.catalog_id()
+    {
         return Ok(index);
     }
 
@@ -759,6 +769,7 @@ async fn fetch_or_load_index(catalog: &SkillsCatalog, refresh: bool) -> Result<S
         .collect();
 
     let index = SkillIndex {
+        catalog_id: catalog.catalog_id(),
         skills,
         fetched_at: jiff::Timestamp::now().as_second(),
     };
@@ -876,6 +887,15 @@ async fn install_single_skill(
     })?;
     let (org, name) = validate_catalog_skill(&bundle.skill, slug)?;
     let final_path = check_skill_destination(target_dir, &[&org, &name])?;
+    // Multiple folder splits can spell the same slug. Never leave an older
+    // installation behind for update or remove to select by mistake.
+    for (other_org, other_name) in slug_candidates(slug) {
+        if other_org != org && target_dir.join(&other_org).join(&other_name).try_exists()? {
+            anyhow::bail!(
+                "Skill '{slug}' already exists at {other_org}/{other_name}. Resolve the folder change before installing {org}/{name}."
+            );
+        }
+    }
     install_bundle_at(&bundle, &final_path)?;
     Ok((org, name))
 }
@@ -1550,6 +1570,42 @@ mod tests {
         for request in server.received_requests().await.unwrap() {
             assert!(!request.headers.contains_key("authorization"));
         }
+    }
+
+    #[test]
+    fn catalog_cache_identity_tracks_the_configured_api() {
+        let id = |base| SkillsCatalog::new(base).unwrap().catalog_id();
+        assert_eq!(id("https://one.example"), id("https://one.example/"));
+        assert_ne!(id("https://one.example"), id("https://two.example"));
+    }
+
+    #[tokio::test]
+    async fn changed_folder_does_not_create_a_second_installation() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/publishers/seren-skills/skills/acme-issue-tracking/download",
+            ))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(bundle_json("acme-issue-tracking", "tracking")),
+            )
+            .mount(&server)
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("acme/issue-tracking");
+        std::fs::create_dir_all(&original).unwrap();
+        std::fs::write(original.join("SKILL.md"), "original").unwrap();
+        let catalog = SkillsCatalog::new(&server.uri()).unwrap();
+        let error = install_single_skill(&catalog, "acme-issue-tracking", dir.path())
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("already exists"));
+        assert!(!dir.path().join("acme-issue/tracking").exists());
+        assert_eq!(
+            std::fs::read_to_string(original.join("SKILL.md")).unwrap(),
+            "original"
+        );
     }
 
     #[tokio::test]
