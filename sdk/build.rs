@@ -1234,6 +1234,7 @@ const HAND_WRITTEN_REQUEST_SCHEMAS: &[&str] = &[
     "JobTitle",
     "ManagedAgentTemplateTool",
     "Pronouns",
+    "Specialty",
     "Tagline",
 ];
 

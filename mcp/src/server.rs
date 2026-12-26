@@ -2920,10 +2920,22 @@ pub struct SerenAgentTemplateParams {
     pub template_slug: String,
 }
 
-/// Parameters for listing Seren's public Employee catalog (no params, uses empty object)
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+/// Parameters for listing Seren's public Employee catalog.
+#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ListSerenAgentTemplatesParams {}
+pub struct ListSerenAgentTemplatesParams {
+    /// Templates to return, from 1 to 100. Defaults to 20 when paging or filtering.
+    #[serde(default)]
+    #[schemars(range(min = 1, max = 100))]
+    pub limit: Option<i64>,
+    /// Templates to skip, oldest publication first. Defaults to 0 when paging or filtering.
+    #[serde(default)]
+    #[schemars(range(min = 0))]
+    pub offset: Option<i64>,
+    /// Filter to templates in this specialty group, matching whole text without case sensitivity after trimming.
+    #[serde(default)]
+    pub specialty: Option<String>,
+}
 
 /// Parameters for reading one Employee from Seren's public catalog
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -17991,17 +18003,43 @@ API endpoint: {endpoint}",
     )]
     async fn list_seren_agent_templates(
         &self,
-        Parameters(_params): Parameters<ListSerenAgentTemplatesParams>,
+        Parameters(params): Parameters<ListSerenAgentTemplatesParams>,
         extensions: Extensions,
     ) -> Result<CallToolResult, McpError> {
-        let listings = self
+        let limit = match params.limit {
+            Some(1..=100) => params
+                .limit
+                .and_then(|value| std::num::NonZeroU64::new(value as u64)),
+            Some(_) => {
+                return Err(McpError::invalid_params(
+                    "limit must be from 1 to 100",
+                    None,
+                ));
+            }
+            None => None,
+        };
+        if params.offset.is_some_and(|offset| offset < 0) {
+            return Err(McpError::invalid_params(
+                "offset must not be negative",
+                None,
+            ));
+        }
+        let paged = limit.is_some() || params.offset.is_some() || params.specialty.is_some();
+        let response = self
             .api_client(&extensions)?
-            .seren_agent_list_managed_agent_templates()
+            .seren_agent_list_managed_agent_templates(
+                limit,
+                params.offset,
+                params.specialty.as_deref(),
+            )
             .into_mcp_result()
             .await?
-            .into_inner()
-            .data;
-        Ok(CallToolResult::success(vec![json_content(&listings)?]))
+            .into_inner();
+        if paged {
+            Ok(CallToolResult::success(vec![json_content(&response)?]))
+        } else {
+            Ok(CallToolResult::success(vec![json_content(&response.data)?]))
+        }
     }
 
     #[tool(
@@ -18028,7 +18066,7 @@ API endpoint: {endpoint}",
         // Core serves no public per-slug read, so pick the listing from the catalog.
         let listing = self
             .api_client(&extensions)?
-            .seren_agent_list_managed_agent_templates()
+            .seren_agent_list_managed_agent_templates(None, None, None)
             .into_mcp_result()
             .await?
             .into_inner()
@@ -19129,7 +19167,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Change only supplied Employee catalog profile fields. Omission preserves a field, null clears text, and an empty list clears that list. standing_reminder is publisher-supplied plain text of 1-300 Unicode characters without controls or line separators; omit it to keep it or send null to clear it. Requires a nonempty request and a built-in Owner with an unrestricted credential of the publishing organization. Set display_name (1-255 characters, never null) to rename the Employee; its address never changes. A rename costs $1.00 in SerenBucks from the caller's own wallet, which bonus SerenBucks can pay, and an unchanged name is free. The old name is retired: no Owner can choose it again for any Employee. Confirm the new name and the charge with your user before renaming. Seren refuses a retired name with managed_agent_template_name_retired and a wallet that can't cover the rename with InsufficientPaymentBalance; report those refusals as they are. A successful rename returns rename with the previous name and the charge. Use upload_seren_agent_template_avatar to upload or replace the picture and delete_seren_agent_template_avatar to remove it.",
+        description = "Change only supplied Employee catalog profile fields. Omission preserves a field, null clears text (including job_title, specialty, tagline, description, and standing_reminder), and an empty list clears that list. specialty is a shared specialty group of 1-60 single-line characters; omit it to keep it or send null to clear it. standing_reminder is publisher-supplied plain text of 1-300 Unicode characters without controls or line separators; omit it to keep it or send null to clear it. Requires a nonempty request and a built-in Owner with an unrestricted credential of the publishing organization. Set display_name (1-255 characters, never null) to rename the Employee; its address never changes. A rename costs $1.00 in SerenBucks from the caller's own wallet, which bonus SerenBucks can pay, and an unchanged name is free. The old name is retired: no Owner can choose it again for any Employee. Confirm the new name and the charge with your user before renaming. Seren refuses a retired name with managed_agent_template_name_retired and a wallet that can't cover the rename with InsufficientPaymentBalance; report those refusals as they are. A successful rename returns rename with the previous name and the charge. Use upload_seren_agent_template_avatar to upload or replace the picture and delete_seren_agent_template_avatar to remove it.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -34084,6 +34122,7 @@ pub(crate) mod tests {
         let rejected = serde_json::json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "owner_connection": "sign_in_only", "created_at": "2026-12-17T00:00:00Z", "listed": false, "current_revision": 3, "review_state": "rejected", "review_reason": "Update the description"});
         let pending = serde_json::json!({"slug": "example", "display_name": "Example", "active": true, "catalog_listed": false, "draft": false, "files_withheld": false, "owner_connection": "sign_in_only", "created_at": "2026-12-17T00:00:00Z", "listed": false, "current_revision": 3, "review_state": "pending"});
         let profile = serde_json::json!({"skill_slugs": [], "capabilities": [], "example_tasks": [], "works_in": ["google-drive"], "standing_reminder": null, "pronouns": "she/her"});
+        let profile_with_specialty = serde_json::json!({"skill_slugs": [], "capabilities": [], "example_tasks": [], "works_in": ["google-drive"], "standing_reminder": null, "specialty": "Bookkeeping", "pronouns": "she/her"});
         let organization = serde_json::json!({"id": id, "name": "Example", "slug": "example", "created_by": id, "is_personal": false, "public_handle": "example-store", "created_at": "2026-10-25T00:00:00Z", "updated_at": "2026-10-25T00:00:00Z"});
         for (verb, route, request, response) in [
             (
@@ -34104,6 +34143,18 @@ pub(crate) mod tests {
                 Some(
                     serde_json::json!({"job_title": null, "example_tasks": [], "pronouns": "she/her"}),
                 ),
+                serde_json::json!({"data": profile.clone()}),
+            ),
+            (
+                "PUT",
+                format!("{prefix}/example/profile"),
+                Some(serde_json::json!({"specialty": "Bookkeeping"})),
+                serde_json::json!({"data": profile_with_specialty.clone()}),
+            ),
+            (
+                "PUT",
+                format!("{prefix}/example/profile"),
+                Some(serde_json::json!({"specialty": null})),
                 serde_json::json!({"data": profile.clone()}),
             ),
             (
@@ -34171,6 +34222,24 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(
             template_catalog_result_json(result),
+            serde_json::json!({"data": profile.clone()})
+        );
+        let params = serde_json::from_value(serde_json::json!({"organization_id": id, "slug": "example", "request": {"specialty": "Bookkeeping"}})).unwrap();
+        let result = server
+            .update_seren_agent_template_profile(Parameters(params), Extensions::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            template_catalog_result_json(result),
+            serde_json::json!({"data": profile_with_specialty})
+        );
+        let params = serde_json::from_value(serde_json::json!({"organization_id": id, "slug": "example", "request": {"specialty": null}})).unwrap();
+        let result = server
+            .update_seren_agent_template_profile(Parameters(params), Extensions::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            template_catalog_result_json(result),
             serde_json::json!({"data": profile})
         );
         let result = server
@@ -34211,7 +34280,7 @@ pub(crate) mod tests {
             template_catalog_result_json(result),
             serde_json::json!({"data": organization})
         );
-        assert_eq!(proxy.received_requests().await.unwrap().len(), 6);
+        assert_eq!(proxy.received_requests().await.unwrap().len(), 8);
         proxy.verify().await;
     }
 
@@ -39340,6 +39409,7 @@ pub(crate) mod tests {
         });
         let listed_response = serde_json::json!({
             "data": {
+                "has_server_key": false,
                 "models": [{
                     "entry": listed_entry,
                     "live": true,
@@ -39352,6 +39422,7 @@ pub(crate) mod tests {
         });
         let updated_response = serde_json::json!({
             "data": {
+                "has_server_key": false,
                 "models": [{
                     "entry": updated_entry.clone(),
                     "live": false,
@@ -47484,6 +47555,7 @@ pub(crate) mod tests {
                 "https://mcp.serendb.com/employees/{}",
                 listing["slug"].as_str().unwrap()
             ));
+            listing["shopping_entry"] = serde_json::json!(false);
         }
         catalog
     }
@@ -47638,6 +47710,128 @@ pub(crate) mod tests {
         assert_eq!(listings[1]["owner_connection"], "mail_read");
         assert_eq!(listings[1]["run_kinds"][1]["charge"], "cost");
         assert_eq!(core.received_requests().await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_managed_agent_catalog_sends_paging_and_specialty_queries() {
+        use wiremock::matchers::{method, path, query_param, query_param_is_missing};
+        use wiremock::{Mock, ResponseTemplate};
+
+        let mut catalog = public_managed_agent_catalog();
+        catalog["data"][1]["specialty"] = serde_json::json!("Bookkeeping");
+        let paged_response = serde_json::json!({
+            "data": [catalog["data"][1].clone()],
+            "pagination": {
+                "total": 2,
+                "count": 1,
+                "limit": 1,
+                "offset": 1,
+                "has_more": false
+            }
+        });
+        let filtered_response = serde_json::json!({
+            "data": [catalog["data"][1].clone()],
+            "pagination": {
+                "total": 1,
+                "count": 1,
+                "limit": 20,
+                "offset": 0,
+                "has_more": false
+            }
+        });
+
+        let core = wiremock::MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/publishers/seren-agent/templates"))
+            .and(query_param_is_missing("limit"))
+            .and(query_param_is_missing("offset"))
+            .and(query_param_is_missing("specialty"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&catalog))
+            .expect(1)
+            .mount(&core)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/publishers/seren-agent/templates"))
+            .and(query_param("limit", "1"))
+            .and(query_param("offset", "1"))
+            .and(query_param("specialty", "Bookkeeping"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&paged_response))
+            .expect(1)
+            .mount(&core)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/publishers/seren-agent/templates"))
+            .and(query_param_is_missing("limit"))
+            .and(query_param_is_missing("offset"))
+            .and(query_param("specialty", "Bookkeeping"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&filtered_response))
+            .expect(1)
+            .mount(&core)
+            .await;
+
+        let unpaged = managed_agent_catalog_json(
+            call_managed_agent_catalog_tool(
+                &core,
+                "list_seren_agent_templates",
+                serde_json::json!({}),
+            )
+            .await,
+        );
+        assert!(unpaged.is_array(), "{unpaged}");
+        assert!(unpaged.get("pagination").is_none());
+
+        let paged = managed_agent_catalog_json(
+            call_managed_agent_catalog_tool(
+                &core,
+                "list_seren_agent_templates",
+                serde_json::json!({"limit": 1, "offset": 1, "specialty": "Bookkeeping"}),
+            )
+            .await,
+        );
+        assert_eq!(paged["data"].as_array().unwrap().len(), 1);
+        assert_eq!(paged["data"][0]["slug"], "vera-hale");
+        assert_eq!(paged["data"][0]["specialty"], "Bookkeeping");
+        assert_eq!(paged["pagination"], paged_response["pagination"]);
+
+        let filtered = managed_agent_catalog_json(
+            call_managed_agent_catalog_tool(
+                &core,
+                "list_seren_agent_templates",
+                serde_json::json!({"specialty": "Bookkeeping"}),
+            )
+            .await,
+        );
+        assert_eq!(filtered["data"][0]["slug"], "vera-hale");
+        assert_eq!(filtered["pagination"], filtered_response["pagination"]);
+
+        for invalid in [
+            serde_json::json!({"limit": 0}),
+            serde_json::json!({"limit": 101}),
+            serde_json::json!({"offset": -1}),
+        ] {
+            let error = call_managed_agent_catalog_tool(
+                &core,
+                "list_seren_agent_templates",
+                invalid.clone(),
+            )
+            .await
+            .expect_err("out-of-range paging arguments must be rejected");
+            assert_eq!(
+                error.code,
+                rmcp::model::ErrorCode::INVALID_PARAMS,
+                "{invalid}"
+            );
+        }
+
+        let requests = core.received_requests().await.unwrap();
+        assert_eq!(requests.len(), 3);
+        assert_eq!(requests[0].url.query(), None);
+        assert_eq!(
+            requests[1].url.query(),
+            Some("limit=1&offset=1&specialty=Bookkeeping")
+        );
+        assert_eq!(requests[2].url.query(), Some("specialty=Bookkeeping"));
+        core.verify().await;
     }
 
     #[tokio::test]
@@ -48031,10 +48225,17 @@ pub(crate) mod tests {
         assert_eq!(get_schema["required"], serde_json::json!(["slug"]));
         let list_schema =
             Value::Object((*served("list_seren_agent_templates").input_schema).clone());
+        let list_properties = list_schema["properties"]
+            .as_object()
+            .expect("list_seren_agent_templates properties");
+        for field in ["limit", "offset", "specialty"] {
+            assert!(list_properties.contains_key(field), "{list_schema}");
+        }
+        assert_eq!(list_properties.len(), 3, "{list_schema}");
         assert!(
-            list_schema["properties"]
-                .as_object()
-                .is_none_or(|properties| properties.is_empty()),
+            list_schema
+                .get("required")
+                .is_none_or(|required| required.as_array().is_some_and(Vec::is_empty)),
             "{list_schema}"
         );
         let hire = served("create_seren_agent_template_deployment")

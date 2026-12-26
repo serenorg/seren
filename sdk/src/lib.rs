@@ -2419,6 +2419,7 @@ mod tests {
             }]
         });
         wire["data"][0]["catalog"]["free_to_hirer"] = json!(false);
+        wire["data"][0]["shopping_entry"] = json!(false);
         wire
     }
 
@@ -2495,7 +2496,7 @@ mod tests {
 
         let response = Client::new(&server.uri())
             .unwrap()
-            .seren_agent_list_managed_agent_templates()
+            .seren_agent_list_managed_agent_templates(None, None, None)
             .await
             .unwrap()
             .into_inner();
@@ -2696,7 +2697,7 @@ mod tests {
                 .await;
             let error = Client::new(&server.uri())
                 .unwrap()
-                .seren_agent_list_managed_agent_templates()
+                .seren_agent_list_managed_agent_templates(None, None, None)
                 .await
                 .expect_err("incomplete card must reject the typed response");
             assert!(

@@ -84,6 +84,7 @@ async fn managed_pricing_success_bodies_preserve_fee_and_cost_contracts() {
                     "made_by_seren": false, "verified": false},
                 "hires_per_employer": "one", "mcp_tools": [],
                 "mcp_url": "https://mcp.serendb.com/employees/pricing-contract",
+                "shopping_entry": false,
                 "owner_connection": "sign_in_only", "published_at": "2026-10-23T00:00:00Z",
                 "capabilities": [], "skill_slugs": [], "example_tasks": ["Run a pricing task"],
                 "works_in": ["slack"], "pronouns": "they/them", "intro_videos": [],
@@ -118,7 +119,7 @@ async fn managed_pricing_success_bodies_preserve_fee_and_cost_contracts() {
         assert_prices(&list["data"][0]["run_kinds"], &run_kinds);
         assert_prices(&list["data"][0]["spend_limits"]["run_kinds"], &run_kinds);
         let templates = client
-            .seren_agent_list_managed_agent_templates()
+            .seren_agent_list_managed_agent_templates(None, None, None)
             .await
             .unwrap()
             .into_inner();

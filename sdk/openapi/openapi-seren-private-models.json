@@ -113,7 +113,7 @@
             }
           },
           "403": {
-            "description": "Private models are not configured for this organization, the deployment key lacks Private Models access (`private_models_deployment_key_missing_scope`), a hired managed agent's deployment key named no run in `X-Seren-Run-Id` (`run_required`), named a run of another deployment (`run_not_in_deployment`), or named a run with no model-call funding (`run_funding_required`)"
+            "description": "Private models are not configured for this organization, the deployment key lacks Private Models access (`private_models_deployment_key_missing_scope`), a hired managed agent's deployment key named no run in `X-Seren-Run-Id` (`run_required`), named a run of another deployment (`run_not_in_deployment`), or named a run with no model-call funding (`run_funding_required`); a request carrying a signed participant work context is refused (`managed_agent_participant_refused`)"
           },
           "404": {
             "description": "No private model provider serves the requested model (`model_not_found`). Nothing is charged."
@@ -180,7 +180,7 @@
             "description": "Authentication required"
           },
           "403": {
-            "description": "Private models are not configured for this organization, or the deployment key lacks Private Models access (`private_models_deployment_key_missing_scope`)"
+            "description": "Private models are not configured for this organization, or the deployment key lacks Private Models access (`private_models_deployment_key_missing_scope`); a request carrying a signed participant work context is refused (`managed_agent_participant_refused`)"
           },
           "500": {
             "description": "Internal server error"
@@ -276,7 +276,7 @@
             "description": "OpenAI error JSON, including for streaming requests refused before generation. `error.code` is `budget_reached` with `scope`, `limit_atomic`, `used_atomic`, and `suggested_increase_atomic`, or `balance_exhausted` with `balance_atomic`. `error.message` explains the amounts and how to continue. Other payment refusals retain their code and details. The shared-model OpenAI address, `/publishers/seren-models/v1/chat/completions`, uses the same refusal format."
           },
           "403": {
-            "description": "Private models are not configured for this organization, or the key cannot call them on this run (`private_models_deployment_key_missing_scope`, `run_required`, `run_not_in_deployment` or `run_funding_required`)"
+            "description": "Private models are not configured for this organization, or the key cannot call them on this run (`private_models_deployment_key_missing_scope`, `run_required`, `run_not_in_deployment` or `run_funding_required`); a request carrying a signed participant work context is refused (`managed_agent_participant_refused`)"
           },
           "404": {
             "description": "No private model provider serves the requested model (`model_not_found`). Nothing is charged."
@@ -345,7 +345,7 @@
             "description": "Insufficient SerenBucks, or a managed run's spending stop; the message starts with Seren's code, such as `budget_reached` (`billing_error`)"
           },
           "403": {
-            "description": "The caller lacks Private Models access; the message starts with Seren's code (`permission_error`)"
+            "description": "The caller lacks Private Models access; the message starts with Seren's code (`permission_error`); a request carrying a signed participant work context is refused (`managed_agent_participant_refused`)"
           },
           "404": {
             "description": "The model is not a Claude model this caller can use; the message lists the Claude models available. Nothing is charged (`not_found_error`)"
@@ -389,7 +389,7 @@
             "description": "Authentication required. Sign in with `Authorization: Bearer <key>` or `x-api-key: <key>`. Errors use OpenAI's shape, `{\"error\": {\"message\", \"code\", \"type\"}}`."
           },
           "403": {
-            "description": "Private models are not configured for this organization, or the deployment key lacks Private Models access (`private_models_deployment_key_missing_scope`)"
+            "description": "Private models are not configured for this organization, or the deployment key lacks Private Models access (`private_models_deployment_key_missing_scope`); a request carrying a signed participant work context is refused (`managed_agent_participant_refused`)"
           },
           "409": {
             "description": "The run named by a run model key has ended (`run_not_active`)"

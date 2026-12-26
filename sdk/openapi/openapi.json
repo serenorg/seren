@@ -999,10 +999,21 @@
           "400": {
             "description": "Invalid request"
           },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "The caller is not a platform administrator"
+          },
           "500": {
             "description": "Internal server error"
           }
-        }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
       }
     },
     "/billing/invoices/{id}": {
@@ -1035,13 +1046,21 @@
               }
             }
           },
+          "401": {
+            "description": "Authentication required"
+          },
           "404": {
-            "description": "Invoice not found"
+            "description": "Invoice not found or not visible to the caller"
           },
           "500": {
             "description": "Internal server error"
           }
-        }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
       }
     },
     "/billing/invoices/{id}/issue": {
@@ -1067,13 +1086,21 @@
           "200": {
             "description": "Invoice issued successfully"
           },
-          "404": {
-            "description": "Invoice not found"
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "The caller is not a platform administrator"
           },
           "500": {
             "description": "Internal server error"
           }
-        }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
       }
     },
     "/billing/invoices/{id}/pay": {
@@ -1109,8 +1136,11 @@
           "400": {
             "description": "Invoice not in payable state"
           },
+          "401": {
+            "description": "Authentication required"
+          },
           "404": {
-            "description": "Invoice not found"
+            "description": "Invoice not found or not visible to the caller"
           },
           "500": {
             "description": "Internal server error"
@@ -1153,8 +1183,11 @@
               }
             }
           },
+          "401": {
+            "description": "Authentication required"
+          },
           "404": {
-            "description": "Invoice not found"
+            "description": "Invoice not found or not visible to the caller"
           },
           "500": {
             "description": "Internal server error"
@@ -1731,13 +1764,21 @@
               }
             }
           },
-          "404": {
-            "description": "Organization not found"
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "The caller is not a member of the organization or its credential belongs to another organization"
           },
           "500": {
             "description": "Internal server error"
           }
-        }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
       }
     },
     "/channels/{channel}/callback": {
@@ -13216,7 +13257,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The publisher's model entries with their check state",
+            "description": "The publisher's model entries with their check state, and whether its server key is set",
             "content": {
               "application/json": {
                 "schema": {
@@ -18242,7 +18283,7 @@
         "tags": [
           "managed-agent-templates"
         ],
-        "summary": "Change the name, job title, spoken language, tagline, plain-text description, ordered\ncapabilities and their skill keys, example tasks, tools, pronouns, colors, greeting, page address and\ndefault spending limits. A field left out keeps its value; null removes text or\ncolors or returns the limits to Seren's computed ones, and an empty list removes\nevery item. The picture is managed separately. Suspended templates or profiles refuse edits. A\nrename costs $1.00 in SerenBucks and the response's `rename` names the\ncharge; the request changes nothing when the rename is refused.",
+        "summary": "Change the name, job title, specialty, spoken language, tagline, plain-text description, ordered\ncapabilities and their skill keys, example tasks, tools, pronouns, colors, greeting, page address and\ndefault spending limits. A field left out keeps its value; null removes text or\ncolors or returns the limits to Seren's computed ones, and an empty list removes\nevery item. The picture is managed separately. Suspended templates or profiles refuse edits. A\nrename costs $1.00 in SerenBucks and the response's `rename` names the\ncharge; the request changes nothing when the rename is refused.",
         "operationId": "put_managed_agent_template_profile",
         "parameters": [
           {
@@ -36448,6 +36489,17 @@
                 "description": "The skill key behind each capability, in the same order; empty when\nthe capabilities have no keys.",
                 "maxItems": 64
               },
+              "specialty": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Specialty",
+                    "description": "Shared specialty group for filtering and comparing similar managed agents."
+                  }
+                ]
+              },
               "spend_limit_defaults": {
                 "oneOf": [
                   {
@@ -40830,9 +40882,14 @@
           "data": {
             "type": "object",
             "required": [
-              "models"
+              "models",
+              "has_server_key"
             ],
             "properties": {
+              "has_server_key": {
+                "type": "boolean",
+                "description": "Whether the publisher has a server key set. The key itself is never returned."
+              },
               "models": {
                 "type": "array",
                 "items": {
@@ -52011,7 +52068,8 @@
         "type": "string",
         "enum": [
           "automatic",
-          "shopping"
+          "shopping",
+          "hiring"
         ]
       },
       "ManagedAgentEntryRequest": {
@@ -52022,11 +52080,11 @@
         "properties": {
           "journey": {
             "$ref": "#/components/schemas/ManagedAgentEntryJourney",
-            "description": "`shopping` requests a private shopping conversation for the template's store. Omit to\nkeep automatic Employer, merchant and hiring entry."
+            "description": "`shopping` requests a private shopping conversation for the template's store. `hiring`\nrequests the hiring workspace and never resolves a shopping or merchant conversation.\nOmit to keep automatic Employer, merchant and hiring entry."
           },
           "outreach_reference": {
             "type": "string",
-            "description": "Omit for a direct visit. Only assignment admission can verify a sender for the store.\nNot accepted with the shopping journey.",
+            "description": "Omit for a direct visit. Only assignment admission can verify a sender for the store.\nNot accepted with the shopping or hiring journey.",
             "maxLength": 160,
             "minLength": 1
           },
@@ -55654,6 +55712,17 @@
             },
             "description": "The skill key behind each capability, in the same order; empty when\nthe capabilities have no keys.",
             "maxItems": 64
+          },
+          "specialty": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Specialty",
+                "description": "Shared specialty group for filtering and comparing similar managed agents."
+              }
+            ]
           },
           "spend_limit_defaults": {
             "oneOf": [
@@ -62928,7 +62997,7 @@
       },
       "PublisherModelEntry": {
         "type": "object",
-        "description": "One model a publisher offers. Prices are US dollars per million tokens.",
+        "description": "One model a publisher offers. Token prices are US dollars per million tokens; the other prices are US dollars per unit.",
         "required": [
           "model",
           "upstream_model",
@@ -62974,6 +63043,30 @@
           "output_price_per_mtok": {
             "type": "string",
             "example": "1.20"
+          },
+          "price_per_audio": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Charged per audio token.",
+            "example": "0.00004"
+          },
+          "price_per_image": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Charged per input image.",
+            "example": "0.01"
+          },
+          "price_per_request": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Charged once per request.",
+            "example": "0.002"
           },
           "retains_prompts": {
             "type": "boolean",
@@ -63022,9 +63115,14 @@
       "PublisherModelsResponse": {
         "type": "object",
         "required": [
-          "models"
+          "models",
+          "has_server_key"
         ],
         "properties": {
+          "has_server_key": {
+            "type": "boolean",
+            "description": "Whether the publisher has a server key set. The key itself is never returned."
+          },
           "models": {
             "type": "array",
             "items": {
@@ -64276,6 +64374,17 @@
             },
             "description": "The skill key behind each capability, in the same order. An empty list\nremoves the keys. After the change, a non-empty list must have as many\nkeys as there are capabilities.",
             "maxItems": 64
+          },
+          "specialty": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Specialty",
+                "description": "Shared specialty group, 1-60 characters after trimming, single line; null removes it."
+              }
+            ]
           },
           "spend_limit_defaults": {
             "oneOf": [
@@ -66521,6 +66630,30 @@
             "type": "string",
             "example": "1.20"
           },
+          "price_per_audio": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "US dollars per audio token.",
+            "example": "0.00004"
+          },
+          "price_per_image": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "US dollars per input image.",
+            "example": "0.01"
+          },
+          "price_per_request": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "US dollars per request.",
+            "example": "0.002"
+          },
           "publisher_id": {
             "type": "string",
             "format": "uuid"
@@ -67009,6 +67142,16 @@
           "discount": {
             "$ref": "#/components/schemas/CheckoutAmount"
           },
+          "fees": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CheckoutAmount"
+              }
+            ]
+          },
           "lines": {
             "type": "array",
             "items": {
@@ -67159,6 +67302,11 @@
         "type": "string",
         "description": "A validated URL-safe slug.\n\nSlugs must be:\n- 2-64 characters long\n- Lowercase alphanumeric with hyphens\n- Cannot start or end with a hyphen\n- Cannot have consecutive hyphens\n\n# Examples\n\n```\nuse seren_core::models::Slug;\n\nlet slug = Slug::new(\"my-project\").unwrap();\nassert!(Slug::new(\"My Project\").is_err()); // spaces not allowed\nassert!(Slug::new(\"-invalid\").is_err()); // can't start with hyphen\n```",
         "example": "my-project"
+      },
+      "Specialty": {
+        "type": "string",
+        "maxLength": 60,
+        "minLength": 1
       },
       "SpendLimitDefaults": {
         "type": "object",
@@ -70774,7 +70922,7 @@
               "string",
               "null"
             ],
-            "description": "Required for `audio_seconds`; absent for token units."
+            "description": "Required for `audio_seconds`; absent for model entry units."
           },
           "model": {
             "type": "string"
@@ -70784,7 +70932,7 @@
               "string",
               "null"
             ],
-            "description": "Required for `audio_seconds`; absent for token units."
+            "description": "Required for `audio_seconds`; absent for model entry units."
           },
           "unit": {
             "$ref": "#/components/schemas/UsageUnit"
@@ -70880,7 +71028,10 @@
           "audio_seconds",
           "input_mtok",
           "output_mtok",
-          "cached_input_mtok"
+          "cached_input_mtok",
+          "request",
+          "image",
+          "audio_token"
         ]
       },
       "UserInfo": {

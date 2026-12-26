@@ -59,6 +59,13 @@ pub struct PutManagedAgentTemplateProfile {
     )]
     #[schemars(with = "crate::Pronouns")]
     pub pronouns: Option<crate::Pronouns>,
+    /// Shared specialty group, 1-60 characters after trimming, single line; null removes it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
+    pub specialty: Option<Option<crate::Specialty>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
