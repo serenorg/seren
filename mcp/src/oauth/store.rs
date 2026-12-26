@@ -104,7 +104,7 @@ impl StoredTokenSweepReport {
             .join(", ");
         format!(
             "Stored token sweep of mcp_oauth.{}: values by key position [{by_key}], \
-             unencrypted {}, opened by no key {}, rewritten {}, deleted {}",
+                unencrypted {}, opened by no key {}, rewritten {}, deleted {}",
             self.table, self.unencrypted, self.unopenable, self.rewritten, self.deleted
         )
     }
@@ -315,6 +315,11 @@ pub struct HostedPasswordsAgentRequest {
     pub consent_capability: Option<Zeroizing<String>>,
 }
 
+pub struct ClaimedHostedPasswordsAgentRequest {
+    pub request: HostedPasswordsAgentRequest,
+    pub finalizing_at: Timestamp,
+}
+
 pub struct HostedPasswordsPendingAgentRequest {
     pub request_id: Uuid,
     pub consent_capability: Option<Zeroizing<String>>,
@@ -323,6 +328,8 @@ pub struct HostedPasswordsPendingAgentRequest {
 pub struct PendingHostedPasswordsAgentRequest<'a> {
     pub user_id: Uuid,
     pub credential_subject: &'a str,
+    /// None reserves an empty slot. Some replaces exactly that pending request.
+    pub expected_request_id: Option<Uuid>,
     pub request_id: Uuid,
     pub display_name: &'a str,
     pub kem_public: &'a str,
@@ -719,24 +726,12 @@ impl TokenStore {
     ///
     /// The caller must pass plaintext secret fields only in request-scoped
     /// buffers. This method encrypts them before they reach Postgres.
+    #[cfg(test)]
     pub async fn upsert_hosted_passwords_agent(
         &self,
         request: HostedPasswordsAgentUpsert<'_>,
     ) -> Result<()> {
-        let credential_bundle = HostedPasswordsAgentSecretBundleRef {
-            user_id: request.user_id,
-            credential_subject: request.credential_subject,
-            identity_id: request.identity_id,
-            kem_private: request.kem_private,
-            api_key: request.api_key,
-            api_key_id: request.api_key_id,
-            api_key_organization_id: request.api_key_organization_id,
-        };
-        let credential_json =
-            Zeroizing::new(serde_json::to_string(&credential_bundle).map_err(|e| {
-                McpError::Config(format!("Hosted passwords credential encode failed: {e}"))
-            })?);
-        let credential_ciphertext = self.token_cipher.encrypt(&credential_json)?;
+        let credential_ciphertext = self.hosted_passwords_agent_ciphertext(&request)?;
 
         sqlx::query(
             r#"
@@ -765,10 +760,72 @@ impl TokenStore {
         Ok(())
     }
 
-    pub async fn upsert_pending_hosted_passwords_agent(
+    fn hosted_passwords_agent_ciphertext(
+        &self,
+        request: &HostedPasswordsAgentUpsert<'_>,
+    ) -> Result<String> {
+        let credential_bundle = HostedPasswordsAgentSecretBundleRef {
+            user_id: request.user_id,
+            credential_subject: request.credential_subject,
+            identity_id: request.identity_id,
+            kem_private: request.kem_private,
+            api_key: request.api_key,
+            api_key_id: request.api_key_id,
+            api_key_organization_id: request.api_key_organization_id,
+        };
+        let credential_json =
+            Zeroizing::new(serde_json::to_string(&credential_bundle).map_err(|e| {
+                McpError::Config(format!("Hosted passwords credential encode failed: {e}"))
+            })?);
+        self.token_cipher.encrypt(&credential_json)
+    }
+
+    /// Save a hosted grant and remove only the pending request owned by this claim.
+    pub async fn complete_pending_hosted_passwords_agent(
+        &self,
+        request: HostedPasswordsAgentUpsert<'_>,
+        request_id: Uuid,
+        finalizing_at: Timestamp,
+    ) -> Result<bool> {
+        let credential_ciphertext = self.hosted_passwords_agent_ciphertext(&request)?;
+        let result = sqlx::query(
+            r#"
+            WITH claimed AS (
+                DELETE FROM mcp_oauth.hosted_passwords_agent_requests
+                WHERE user_id = $1 AND credential_subject = $2
+                    AND request_id = $7 AND finalizing_at = $8
+                RETURNING user_id, credential_subject
+            )
+            INSERT INTO mcp_oauth.hosted_passwords_agents
+                (user_id, credential_subject, identity_id, display_name,
+                    credential_ciphertext, granted_vaults)
+            SELECT user_id, credential_subject, $3, $4, $5, $6 FROM claimed WHERE TRUE
+            ON CONFLICT (user_id, credential_subject)
+            DO UPDATE SET
+                identity_id = EXCLUDED.identity_id,
+                display_name = EXCLUDED.display_name,
+                credential_ciphertext = EXCLUDED.credential_ciphertext,
+                granted_vaults = EXCLUDED.granted_vaults
+            "#,
+        )
+        .bind(request.user_id)
+        .bind(request.credential_subject)
+        .bind(request.identity_id)
+        .bind(request.display_name)
+        .bind(&credential_ciphertext)
+        .bind(request.granted_vaults)
+        .bind(request_id)
+        .bind(finalizing_at.to_sqlx())
+        .execute(&self.pool)
+        .await
+        .map_err(McpError::Database)?;
+        Ok(result.rows_affected() == 1)
+    }
+
+    pub async fn save_pending_hosted_passwords_agent(
         &self,
         request: PendingHostedPasswordsAgentRequest<'_>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let credential_bundle = HostedPasswordsAgentRequestSecretBundleRef {
             user_id: request.user_id,
             credential_subject: request.credential_subject,
@@ -782,37 +839,42 @@ impl TokenStore {
             })?);
         let credential_ciphertext = self.token_cipher.encrypt(&credential_json)?;
 
-        sqlx::query(
+        // A late response may only update the request this caller observed.
+        // In particular, it must not reinsert a row consumed by a finalizer.
+        let statement = if request.expected_request_id.is_some() {
+            r#"
+            UPDATE mcp_oauth.hosted_passwords_agent_requests
+            SET request_id = $3, display_name = $4, kem_public = $5, signing_public = $6,
+                credential_ciphertext = $7, expires_at = $8, created_at = NOW()
+            WHERE user_id = $1 AND credential_subject = $2 AND request_id = $9
+                AND finalizing_at IS NULL
+            "#
+        } else {
             r#"
             INSERT INTO mcp_oauth.hosted_passwords_agent_requests
                 (user_id, credential_subject, request_id, display_name,
                     kem_public, signing_public, credential_ciphertext, expires_at)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-            ON CONFLICT (user_id, credential_subject)
-            DO UPDATE SET
-                request_id = EXCLUDED.request_id,
-                display_name = EXCLUDED.display_name,
-                kem_public = EXCLUDED.kem_public,
-                signing_public = EXCLUDED.signing_public,
-                credential_ciphertext = EXCLUDED.credential_ciphertext,
-                expires_at = EXCLUDED.expires_at,
-                finalizing_at = NULL,
-                created_at = NOW()
-            "#,
-        )
-        .bind(request.user_id)
-        .bind(request.credential_subject)
-        .bind(request.request_id)
-        .bind(request.display_name)
-        .bind(request.kem_public)
-        .bind(request.signing_public)
-        .bind(&credential_ciphertext)
-        .bind(request.expires_at.to_sqlx())
-        .execute(&self.pool)
-        .await
-        .map_err(McpError::Database)?;
-
-        Ok(())
+            ON CONFLICT (user_id, credential_subject) DO NOTHING
+            "#
+        };
+        let mut query = sqlx::query(statement)
+            .bind(request.user_id)
+            .bind(request.credential_subject)
+            .bind(request.request_id)
+            .bind(request.display_name)
+            .bind(request.kem_public)
+            .bind(request.signing_public)
+            .bind(&credential_ciphertext)
+            .bind(request.expires_at.to_sqlx());
+        if let Some(expected) = request.expected_request_id {
+            query = query.bind(expected);
+        }
+        let result = query
+            .execute(&self.pool)
+            .await
+            .map_err(McpError::Database)?;
+        Ok(result.rows_affected() == 1)
     }
 
     pub async fn get_pending_hosted_passwords_agent(
@@ -947,13 +1009,14 @@ impl TokenStore {
         user_id: Uuid,
         credential_subject: &str,
         request_id: Uuid,
-    ) -> Result<Option<HostedPasswordsAgentRequest>> {
+    ) -> Result<Option<ClaimedHostedPasswordsAgentRequest>> {
         #[derive(sqlx::FromRow)]
         struct Row {
             request_id: Uuid,
             kem_public: String,
             signing_public: String,
             credential_ciphertext: String,
+            finalizing_at: jiff_sqlx::Timestamp,
         }
 
         let row = sqlx::query_as::<_, Row>(
@@ -968,7 +1031,8 @@ impl TokenStore {
                     finalizing_at IS NULL
                     OR finalizing_at < NOW() - INTERVAL '5 minutes'
                 )
-            RETURNING request_id, kem_public, signing_public, credential_ciphertext
+            RETURNING request_id, kem_public, signing_public, credential_ciphertext,
+                finalizing_at
             "#,
         )
         .bind(user_id)
@@ -1005,11 +1069,14 @@ impl TokenStore {
             ));
         }
 
-        Ok(Some(HostedPasswordsAgentRequest {
-            kem_public: row.kem_public,
-            signing_public: row.signing_public,
-            kem_private: Zeroizing::new(bundle.kem_private),
-            consent_capability: bundle.consent_capability.map(Zeroizing::new),
+        Ok(Some(ClaimedHostedPasswordsAgentRequest {
+            request: HostedPasswordsAgentRequest {
+                kem_public: row.kem_public,
+                signing_public: row.signing_public,
+                kem_private: Zeroizing::new(bundle.kem_private),
+                consent_capability: bundle.consent_capability.map(Zeroizing::new),
+            },
+            finalizing_at: row.finalizing_at.to_jiff(),
         }))
     }
 
@@ -2051,7 +2118,7 @@ mod tests {
         assert_eq!(
             report.log_message(),
             "Stored token sweep of mcp_oauth.refresh_tokens: values by key position \
-             [key 0: 4, key 1: 1], unencrypted 2, opened by no key 3, rewritten 1, deleted 5"
+                [key 0: 4, key 1: 1], unencrypted 2, opened by no key 3, rewritten 1, deleted 5"
         );
     }
 
@@ -2365,11 +2432,15 @@ mod tests {
             || TokenCipher::from_env().unwrap().expect("key set"),
         );
         let request_id = Uuid::new_v4();
-        for expiry in [future, future + SignedDuration::from_mins(30)] {
-            store
-                .upsert_pending_hosted_passwords_agent(PendingHostedPasswordsAgentRequest {
+        for (expected_request_id, expiry) in [
+            (None, future),
+            (Some(request_id), future + SignedDuration::from_mins(30)),
+        ] {
+            let saved = store
+                .save_pending_hosted_passwords_agent(PendingHostedPasswordsAgentRequest {
                     user_id,
                     credential_subject: "user",
+                    expected_request_id,
                     request_id,
                     display_name: "Fixture",
                     kem_public: "fixture-public",
@@ -2380,6 +2451,7 @@ mod tests {
                 })
                 .await
                 .unwrap();
+            assert!(saved);
             let persisted: jiff_sqlx::Timestamp = sqlx::query_scalar(
                 "SELECT expires_at FROM mcp_oauth.hosted_passwords_agent_requests
                     WHERE user_id = $1 AND credential_subject = 'user'",
@@ -2398,6 +2470,207 @@ mod tests {
             );
         }
         pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn hosted_grant_completion_fences_takeovers_and_rolls_back_failed_saves() {
+        if !integration_tests_enabled() {
+            eprintln!("skipping hosted grant integration test");
+            return;
+        }
+        let (_container, store) = test_token_store().await;
+        let user_id = Uuid::new_v4();
+        let request_id = Uuid::new_v4();
+        let previous_identity = Uuid::new_v4();
+        let replacement_identity = Uuid::new_v4();
+        let vaults = serde_json::json!([{ "vault_id": Uuid::new_v4() }]);
+        store
+            .upsert_hosted_passwords_agent(HostedPasswordsAgentUpsert {
+                user_id,
+                credential_subject: "user",
+                identity_id: previous_identity,
+                display_name: "Prior agent",
+                kem_private: "prior-private",
+                api_key: Some("prior-token"),
+                api_key_id: None,
+                api_key_organization_id: None,
+                granted_vaults: &vaults,
+            })
+            .await
+            .unwrap();
+        let pending = |expected_request_id| PendingHostedPasswordsAgentRequest {
+            user_id,
+            credential_subject: "user",
+            expected_request_id,
+            request_id,
+            display_name: "Replacement agent",
+            kem_public: "replacement-public",
+            signing_public: "replacement-signing",
+            kem_private: "replacement-private",
+            consent_capability: Some("fixture-consent"),
+            expires_at: Timestamp::now() + SignedDuration::from_hours(1),
+        };
+        assert!(
+            store
+                .save_pending_hosted_passwords_agent(pending(None))
+                .await
+                .unwrap()
+        );
+        assert!(
+            !store
+                .save_pending_hosted_passwords_agent(pending(None))
+                .await
+                .unwrap()
+        );
+        assert!(
+            !store
+                .save_pending_hosted_passwords_agent(pending(Some(Uuid::new_v4())))
+                .await
+                .unwrap()
+        );
+        let first = store
+            .claim_pending_hosted_passwords_agent(user_id, "user", request_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            store
+                .claim_pending_hosted_passwords_agent(user_id, "user", request_id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            !store
+                .save_pending_hosted_passwords_agent(pending(Some(request_id)))
+                .await
+                .unwrap()
+        );
+        // Advance the persisted lease age without waiting in the test.
+        sqlx::query(
+            "UPDATE mcp_oauth.hosted_passwords_agent_requests
+                SET finalizing_at = NOW() - INTERVAL '6 minutes'
+                WHERE user_id = $1 AND credential_subject = 'user' AND request_id = $2",
+        )
+        .bind(user_id)
+        .bind(request_id)
+        .execute(store.pool())
+        .await
+        .unwrap();
+        let takeover = store
+            .claim_pending_hosted_passwords_agent(user_id, "user", request_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_ne!(first.finalizing_at, takeover.finalizing_at);
+        let replacement = || HostedPasswordsAgentUpsert {
+            user_id,
+            credential_subject: "user",
+            identity_id: replacement_identity,
+            display_name: "Replacement agent",
+            kem_private: "replacement-private",
+            api_key: Some("replacement-token"),
+            api_key_id: None,
+            api_key_organization_id: None,
+            granted_vaults: &vaults,
+        };
+        assert!(
+            !store
+                .complete_pending_hosted_passwords_agent(
+                    replacement(),
+                    request_id,
+                    first.finalizing_at,
+                )
+                .await
+                .unwrap()
+        );
+        let previous = store
+            .get_hosted_passwords_agent(user_id, "user")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(previous.identity_id, previous_identity);
+        assert_eq!(previous.api_key.unwrap().as_str(), "prior-token");
+
+        let invalid_vaults = serde_json::json!({});
+        let error = store
+            .complete_pending_hosted_passwords_agent(
+                HostedPasswordsAgentUpsert {
+                    granted_vaults: &invalid_vaults,
+                    ..replacement()
+                },
+                request_id,
+                takeover.finalizing_at,
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            McpError::Database(sqlx::Error::Database(ref error))
+                if error.code().as_deref() == Some("23514")
+        ));
+        assert!(
+            store
+                .get_pending_hosted_passwords_agent(user_id, "user", request_id)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(
+            store
+                .get_hosted_passwords_agent(user_id, "user")
+                .await
+                .unwrap()
+                .unwrap()
+                .identity_id,
+            previous_identity
+        );
+        assert!(
+            store
+                .complete_pending_hosted_passwords_agent(
+                    replacement(),
+                    request_id,
+                    takeover.finalizing_at,
+                )
+                .await
+                .unwrap()
+        );
+        assert!(
+            store
+                .get_pending_hosted_passwords_agent(user_id, "user", request_id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            !store
+                .save_pending_hosted_passwords_agent(pending(Some(request_id)))
+                .await
+                .unwrap()
+        );
+        // A finalizer that resumes after completion cannot restore an older grant.
+        assert!(
+            !store
+                .complete_pending_hosted_passwords_agent(
+                    HostedPasswordsAgentUpsert {
+                        identity_id: previous_identity,
+                        api_key: Some("stale-token"),
+                        ..replacement()
+                    },
+                    request_id,
+                    first.finalizing_at,
+                )
+                .await
+                .unwrap()
+        );
+        let saved = store
+            .get_hosted_passwords_agent(user_id, "user")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.identity_id, replacement_identity);
+        assert_eq!(saved.api_key.unwrap().as_str(), "replacement-token");
+        assert_eq!(saved.granted_vaults, vaults);
     }
 
     #[test]

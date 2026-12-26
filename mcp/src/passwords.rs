@@ -1176,8 +1176,9 @@ impl SerenMcpServer {
         let local_expires_at = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1);
         // Preserve the pending key and capability until Seren Secrets accepts the replacement.
         if supersedes_request_id.is_none() {
-            store
-                .upsert_pending_hosted_passwords_agent(PendingHostedPasswordsAgentRequest {
+            let saved = store
+                .save_pending_hosted_passwords_agent(PendingHostedPasswordsAgentRequest {
+                    expected_request_id: None,
                     user_id,
                     credential_subject: &credential_subject_key,
                     request_id,
@@ -1190,6 +1191,12 @@ impl SerenMcpServer {
                 })
                 .await
                 .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+            if !saved {
+                return Err(McpError::invalid_request(
+                    "Hosted access request changed. Check its current status before retrying.",
+                    None,
+                ));
+            }
         }
 
         let created = match self
@@ -1218,8 +1225,9 @@ impl SerenMcpServer {
                 return Err(err);
             }
         };
-        store
-            .upsert_pending_hosted_passwords_agent(PendingHostedPasswordsAgentRequest {
+        let saved = store
+            .save_pending_hosted_passwords_agent(PendingHostedPasswordsAgentRequest {
+                expected_request_id: Some(supersedes_request_id.unwrap_or(request_id)),
                 user_id,
                 credential_subject: &credential_subject_key,
                 request_id,
@@ -1232,6 +1240,12 @@ impl SerenMcpServer {
             })
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+        if !saved {
+            return Err(McpError::invalid_request(
+                "Hosted access request changed. Check its current status before retrying.",
+                None,
+            ));
+        }
 
         let consent_url = hosted_passwords_consent_url(&created.consent_capability)?;
         let mut result = serde_json::json!({
@@ -1373,10 +1387,6 @@ impl SerenMcpServer {
         let identity_id = record.identity_id.ok_or_else(|| {
             McpError::internal_error("Approved delegation is missing identity id", None)
         })?;
-        let previous = store
-            .get_hosted_passwords_agent(user_id, &credential_subject_key)
-            .await
-            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
         let claimed = store
             .claim_pending_hosted_passwords_agent(
                 user_id,
@@ -1388,22 +1398,14 @@ impl SerenMcpServer {
             .ok_or_else(|| {
                 McpError::invalid_request("Hosted access request is already being finalized", None)
             })?;
-        if record.agent_kem_public != claimed.kem_public
-            || record.agent_signing_public != claimed.signing_public
+        if record.agent_kem_public != claimed.request.kem_public
+            || record.agent_signing_public != claimed.request.signing_public
         {
             return Err(McpError::internal_error(
                 "Hosted access request binding mismatch",
                 None,
             ));
         }
-        let api_key = if credential_subject.is_user_api_key() {
-            None
-        } else {
-            Some(
-                self.mint_hosted_passwords_agent_key(extensions, identity_id, &record.display_name)
-                    .await?,
-            )
-        };
         let granted_vaults = serde_json::Value::Array(
             record
                 .granted_vault_ids
@@ -1411,34 +1413,78 @@ impl SerenMcpServer {
                 .map(|vault_id| serde_json::json!({ "vault_id": vault_id }))
                 .collect(),
         );
-        store
-            .upsert_hosted_passwords_agent(HostedPasswordsAgentUpsert {
-                user_id,
-                credential_subject: &credential_subject_key,
-                identity_id,
-                display_name: &record.display_name,
-                kem_private: &claimed.kem_private,
-                api_key: api_key.as_ref().map(|(key, _, _)| key.as_str()),
-                api_key_id: api_key.as_ref().map(|(_, id, _)| *id),
-                api_key_organization_id: api_key.as_ref().map(|(_, _, org)| *org),
-                granted_vaults: &granted_vaults,
-            })
+        let previous = store
+            .get_hosted_passwords_agent(user_id, &credential_subject_key)
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
-        store
-            .delete_pending_hosted_passwords_agent(
-                user_id,
-                &credential_subject_key,
+        // Earlier finalizations could save a grant without removing its request.
+        // Reuse that credential while completing the current claim atomically.
+        let already_saved = previous.as_ref().is_some_and(|previous| {
+            previous.identity_id == identity_id
+                && previous.kem_private.as_str() == claimed.request.kem_private.as_str()
+                && previous.display_name == record.display_name
+                && previous.granted_vaults == granted_vaults
+                && (credential_subject.is_user_api_key() || previous.api_key.is_some())
+        });
+        let api_key = if credential_subject.is_user_api_key() || already_saved {
+            None
+        } else {
+            Some(
+                self.mint_hosted_passwords_agent_key(extensions, identity_id, &record.display_name)
+                    .await?,
+            )
+        };
+        let saved = previous.as_ref().filter(|_| already_saved);
+        let completed = store
+            .complete_pending_hosted_passwords_agent(
+                HostedPasswordsAgentUpsert {
+                    user_id,
+                    credential_subject: &credential_subject_key,
+                    identity_id,
+                    display_name: &record.display_name,
+                    kem_private: &claimed.request.kem_private,
+                    api_key: api_key
+                        .as_ref()
+                        .map(|(key, _, _)| key.as_str())
+                        .or_else(|| {
+                            saved.and_then(|agent| agent.api_key.as_deref().map(String::as_str))
+                        }),
+                    api_key_id: api_key
+                        .as_ref()
+                        .map(|(_, id, _)| *id)
+                        .or_else(|| saved.and_then(|agent| agent.api_key_id)),
+                    api_key_organization_id: api_key
+                        .as_ref()
+                        .map(|(_, _, org)| *org)
+                        .or_else(|| saved.and_then(|agent| agent.api_key_organization_id)),
+                    granted_vaults: &granted_vaults,
+                },
                 record.request_id,
+                claimed.finalizing_at,
             )
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+        if !completed {
+            return Err(McpError::invalid_request(
+                "Hosted access request finalization claim was replaced",
+                None,
+            ));
+        }
         let mut result = serde_json::json!({
             "status": "granted",
             "request_id": record.request_id,
             "identity_id": identity_id,
             "granted_vault_ids": record.granted_vault_ids,
         });
+        if already_saved {
+            let next_step = if record.granted_vault_ids.is_empty() {
+                format!("{EMPTY_APPROVAL_NEXT_STEP} {REPLACEMENT_CLEANUP_NEXT_STEP}")
+            } else {
+                REPLACEMENT_CLEANUP_NEXT_STEP.to_owned()
+            };
+            result["next_step"] = serde_json::json!(next_step);
+            return Ok(result);
+        }
         if record.granted_vault_ids.is_empty() {
             result["next_step"] = serde_json::json!(EMPTY_APPROVAL_NEXT_STEP);
         }
@@ -1502,7 +1548,7 @@ impl SerenMcpServer {
                 return crate::server::decode_publisher_gateway_body::<
                     seren::DataResponseDelegationPolicyRequestCreated,
                 >(&bytes)
-                .and_then(created_hosted_delegation)
+                .and_then(|response| created_hosted_delegation(response, &create))
                 .map_err(|fallback| {
                     McpError::internal_error(
                         format!(
@@ -1514,7 +1560,7 @@ impl SerenMcpServer {
             }
             Err(e) => return Err(crate::server::seren_error_to_mcp_error(e).await),
         };
-        created_hosted_delegation(response.into_inner())
+        created_hosted_delegation(response.into_inner(), &create)
             .map_err(|error| McpError::internal_error(error, None))
     }
 
@@ -4118,7 +4164,16 @@ fn hosted_delegation_snapshot(
 
 fn created_hosted_delegation(
     response: seren::DataResponseDelegationPolicyRequestCreated,
+    create: &HostedVaultAccessCreate<'_>,
 ) -> Result<CreatedHostedDelegation, String> {
+    let record = &response.data.request;
+    if record.request_id != create.request_id
+        || record.requester_user_id != create.user_id
+        || record.agent_kem_public != create.kem_public
+        || record.agent_signing_public != create.signing_public
+    {
+        return Err("Hosted access request binding mismatch".to_owned());
+    }
     let consent_capability = response
         .data
         .participant_capabilities
@@ -6980,6 +7035,39 @@ mod tests {
     }
 
     #[test]
+    fn hosted_access_create_pins_the_consent_response_to_the_request() {
+        let record = sample_policy_request();
+        let create = HostedVaultAccessCreate {
+            request_id: record.request_id,
+            user_id: record.requester_user_id,
+            kem_public: &record.agent_kem_public,
+            signing_public: &record.agent_signing_public,
+            display_name: &record.agent_display_name,
+            supersedes_request_id: None,
+        };
+        let wire = serde_json::json!({"data": {
+            "request": record,
+            "participant_capabilities": [{
+                "participant_id": Uuid::new_v4(), "role": "owner", "stage": 1,
+                "participant_capability": "fixture-consent"
+            }]
+        }});
+        let decode =
+            |value| created_hosted_delegation(serde_json::from_value(value).unwrap(), &create);
+        assert_eq!(decode(wire.clone()).unwrap().request_id, create.request_id);
+        for (field, other) in [
+            ("request_id", serde_json::json!(Uuid::new_v4())),
+            ("requester_user_id", serde_json::json!(Uuid::new_v4())),
+            ("agent_kem_public", serde_json::json!("other-kem")),
+            ("agent_signing_public", serde_json::json!("other-signing")),
+        ] {
+            let mut different = wire.clone();
+            different["data"]["request"][field] = other;
+            assert!(decode(different).is_err(), "{field}");
+        }
+    }
+
+    #[test]
     fn hosted_vault_access_create_request_is_bootstrap_scoped() {
         let organization_id = Uuid::from_u128(1);
         let request_id = Uuid::from_u128(2);
@@ -7671,8 +7759,10 @@ mod hosted_grant_tests {
                     vault_id: *id,
                 })
                 .collect();
-            self.store
-                .upsert_pending_hosted_passwords_agent(PendingHostedPasswordsAgentRequest {
+            let saved = self
+                .store
+                .save_pending_hosted_passwords_agent(PendingHostedPasswordsAgentRequest {
+                    expected_request_id: None,
                     user_id: self.user_id,
                     credential_subject: &self.subject.storage_key(),
                     request_id: record.request_id,
@@ -7685,6 +7775,7 @@ mod hosted_grant_tests {
                 })
                 .await
                 .unwrap();
+            assert!(saved);
             self.mock_policy(&record).await;
             record
         }
@@ -8799,6 +8890,71 @@ mod hosted_grant_tests {
             "pending"
         );
         fixture.gateway.verify().await;
+    }
+
+    #[tokio::test]
+    async fn interrupted_saved_grant_finalization_reuses_its_credential() {
+        if !integration_tests_enabled() {
+            eprintln!("skipping hosted grant integration test");
+            return;
+        }
+        let (_container, store) = test_token_store().await;
+        let store = Arc::new(store);
+        for subject in [
+            crate::oauth::store::HostedPasswordsCredentialSubject::User,
+            crate::oauth::store::HostedPasswordsCredentialSubject::UserApiKey(Uuid::new_v4()),
+        ] {
+            let fixture = HostedFixture::new_for_subject(store.clone(), subject).await;
+            let identity_id = Uuid::new_v4();
+            let api_key_id = Uuid::new_v4();
+            let record = fixture
+                .seed_pending(
+                    identity_id,
+                    DelegationPolicyRequestStatus::Applied,
+                    &fixture.vault_ids,
+                )
+                .await;
+            let vaults = json!(
+                fixture
+                    .vault_ids
+                    .iter()
+                    .map(|vault_id| json!({ "vault_id": vault_id }))
+                    .collect::<Vec<_>>()
+            );
+            let api_key = (!fixture.subject.is_user_api_key()).then_some("saved-agent-token");
+            // Reproduce the persisted state left by the earlier non-atomic save.
+            store
+                .upsert_hosted_passwords_agent(HostedPasswordsAgentUpsert {
+                    user_id: fixture.user_id,
+                    credential_subject: &fixture.subject.storage_key(),
+                    identity_id,
+                    display_name: &record.agent_display_name,
+                    kem_private: &BASE64.encode(fixture.kem.private.as_bytes()),
+                    api_key,
+                    api_key_id: api_key.map(|_| api_key_id),
+                    api_key_organization_id: api_key.map(|_| fixture.organization_id),
+                    granted_vaults: &vaults,
+                })
+                .await
+                .unwrap();
+            let result = fixture.finalize(record.request_id).await;
+            assert_eq!(result["status"], "granted");
+            assert_eq!(result["next_step"], REPLACEMENT_CLEANUP_NEXT_STEP);
+            let saved = store
+                .get_hosted_passwords_agent(fixture.user_id, &fixture.subject.storage_key())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(saved.identity_id, identity_id);
+            assert_eq!(saved.api_key.as_ref().map(|key| key.as_str()), api_key);
+            assert_eq!(saved.api_key_id, api_key.map(|_| api_key_id));
+            assert_eq!(saved.granted_vaults, vaults);
+            assert!(fixture.pending_snapshot().await.is_none());
+            assert!(!gateway_posted(
+                &fixture.gateway.received_requests().await.unwrap()
+            ));
+            fixture.gateway.verify().await;
+        }
     }
 
     #[tokio::test]
