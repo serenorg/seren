@@ -300,6 +300,14 @@ pub struct UpdateOAuthProviderRequest {
     pub organization_id: Option<Option<uuid::Uuid>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pkce_required: Option<bool>,
+    /// Optional request signing configuration for token endpoints and upstream
+    /// API calls. Omitted keeps the request signing configuration; null clears it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
+    pub request_signing: Option<Option<crate::RequestSigning>>,
     /// Revocation request shape: `form_token`, `form_token_client_auth`, or `bearer`.
     /// The authenticated form uses `token_endpoint_auth_method`. If omitted, left
     /// unchanged. If null, reset to `form_token`.
@@ -981,6 +989,20 @@ mod oauth_provider_update_tests {
                 "default_access_token_ttl_seconds": 60
             }),
             json!({"connection_api_base": null, "default_access_token_ttl_seconds": 86400, "is_active": false}),
+            json!({"request_signing": null}),
+            json!({
+                "request_signing": {
+                    "scheme": "sorted_params_hmac_sha256",
+                    "app_key_param": "app_key",
+                    "timestamp_param": "timestamp",
+                    "token_param": "access_token",
+                    "sign_method_param": "sign_method",
+                    "signature_param": "sign",
+                    "path_prefix": "/rest",
+                    "refresh_url": "https://api.example.com/rest/auth/token/refresh",
+                    "allowed_hosts": ["api.example.com"]
+                }
+            }),
         ] {
             let request: UpdateOAuthProviderRequest = serde_json::from_value(wire.clone()).unwrap();
             assert_eq!(serde_json::to_value(request).unwrap(), wire);
@@ -1017,6 +1039,7 @@ mod oauth_provider_update_tests {
         assert!(omitted.userinfo_id_path.is_none());
         assert!(omitted.userinfo_email_path.is_none());
         assert!(omitted.revocation_auth.is_none());
+        assert!(omitted.request_signing.is_none());
         assert!(omitted.description.is_none());
         assert!(omitted.logo_url.is_none());
         assert!(omitted.userinfo_url.is_none());
@@ -1024,6 +1047,7 @@ mod oauth_provider_update_tests {
         assert!(omitted.organization_id.is_none());
         let cleared: UpdateOAuthProviderRequest = serde_json::from_value(json!({
             "connection_api_base": null, "default_access_token_ttl_seconds": null,
+            "request_signing": null,
             "userinfo_method": null, "userinfo_id_path": null,
             "userinfo_email_path": null, "revocation_auth": null,
             "description": null, "logo_url": null, "userinfo_url": null,
@@ -1035,6 +1059,7 @@ mod oauth_provider_update_tests {
             cleared.default_access_token_ttl_seconds,
             Some(None)
         ));
+        assert!(matches!(cleared.request_signing, Some(None)));
         assert!(matches!(cleared.userinfo_method, Some(None)));
         assert!(matches!(cleared.userinfo_id_path, Some(None)));
         assert!(matches!(cleared.userinfo_email_path, Some(None)));

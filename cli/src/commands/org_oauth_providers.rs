@@ -223,6 +223,7 @@ pub async fn update(
         userinfo_name_path: None,
         connection_api_base: None,
         default_access_token_ttl_seconds: None,
+        request_signing: None,
         userinfo_method: None,
         userinfo_id_path: None,
         userinfo_email_path: None,

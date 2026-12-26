@@ -13403,7 +13403,7 @@ impl SerenMcpServer {
     }
 
     #[tool(
-        description = "Create a new OAuth provider configuration for an organization. This enables BYOC (Bring Your Own Credentials) authentication for publishers.",
+        description = "Create a new OAuth provider configuration for an organization. This enables BYOC (Bring Your Own Credentials) authentication for publishers. Accepts optional request_signing to sign token exchange, token renewal, and upstream API calls with the provider's stored client secret; secrets are never returned in tool results.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -13428,7 +13428,7 @@ impl SerenMcpServer {
     }
 
     #[tool(
-        description = "Update an OAuth provider configuration for an organization.",
+        description = "Update an OAuth provider configuration for an organization. Accepts optional request_signing to configure request signing for token endpoints and upstream API calls (omitted keeps the current setting; null clears it); secrets are never returned in tool results.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -25736,6 +25736,7 @@ pub(crate) mod tests {
         for field in [
             "connection_api_base",
             "default_access_token_ttl_seconds",
+            "request_signing",
             "description",
             "logo_url",
             "userinfo_url",
@@ -25749,6 +25750,7 @@ pub(crate) mod tests {
         for field in [
             "connection_api_base",
             "default_access_token_ttl_seconds",
+            "request_signing",
             "description",
             "logo_url",
             "userinfo_url",
@@ -26021,6 +26023,7 @@ pub(crate) mod tests {
                 .cloned()
                 .collect();
             expected.insert("organization_id".into());
+            expected.insert("request_signing".into());
             expected.insert("userinfo_name_path".into());
             if name == "update_org_oauth_provider" {
                 expected.extend(["provider_id".into(), "is_active".into()]);
@@ -26229,6 +26232,37 @@ pub(crate) mod tests {
             }),
             false,
         ));
+        let request_signing = serde_json::json!({
+            "scheme": "sorted_params_hmac_sha256",
+            "app_key_param": "app_key",
+            "timestamp_param": "timestamp",
+            "token_param": "access_token",
+            "sign_method_param": "sign_method",
+            "signature_param": "sign",
+            "path_prefix": "/rest",
+            "refresh_url": "https://api.example.com/rest/auth/token/refresh",
+            "allowed_hosts": ["api.example.com"]
+        });
+        let mut signed_create = create.clone();
+        signed_create["request_signing"] = request_signing.clone();
+        cases.push((
+            "create_org_oauth_provider",
+            signed_create.clone(),
+            signed_create,
+            false,
+        ));
+        cases.push((
+            "update_org_oauth_provider",
+            serde_json::json!({"request_signing": request_signing}),
+            serde_json::json!({"request_signing": request_signing}),
+            false,
+        ));
+        cases.push((
+            "update_org_oauth_provider",
+            serde_json::json!({"request_signing": null}),
+            serde_json::json!({"request_signing": null}),
+            false,
+        ));
         cases.push((
             "update_org_oauth_provider",
             serde_json::json!({"name": "Runtime update"}),
@@ -26272,6 +26306,13 @@ pub(crate) mod tests {
                 .await
                 .unwrap();
             assert!(!result.is_error.unwrap_or(false), "{name}: {result:?}");
+            let result_text = serde_json::to_string(&result.content).unwrap();
+            let result_payload = template_catalog_result_json(result);
+            assert!(
+                result_payload["data"].get("client_secret").is_none()
+                    && !result_text.contains("test-secret"),
+                "{name}: tool result must not echo a secret: {result_text}"
+            );
             let requests = proxy.received_requests().await.unwrap();
             assert_eq!(requests.len(), 1);
             assert_eq!(requests[0].url.path(), route);
@@ -26338,6 +26379,28 @@ pub(crate) mod tests {
                     && error.message.contains("unexpected_host_option"))
             {
                 failures.push(format!("{name} connection_api_base: {result:?}"));
+            }
+            let mut bad_signing = valid.clone();
+            bad_signing["request_signing"] = serde_json::json!({
+                "scheme": "sorted_params_hmac_sha256",
+                "app_key_param": "app_key",
+                "timestamp_param": "timestamp",
+                "token_param": "access_token",
+                "sign_method_param": "sign_method",
+                "signature_param": "sign",
+                "unexpected_signing_option": true
+            });
+            let result = client
+                .call_tool(
+                    CallToolRequestParams::new(name)
+                        .with_arguments(bad_signing.as_object().unwrap().clone()),
+                )
+                .await;
+            if !matches!(result, Err(rmcp::service::ServiceError::McpError(ref error))
+                if error.code == rmcp::model::ErrorCode::INVALID_PARAMS
+                    && error.message.contains("unexpected_signing_option"))
+            {
+                failures.push(format!("{name} request_signing: {result:?}"));
             }
         }
         let requests = proxy.received_requests().await.unwrap();
