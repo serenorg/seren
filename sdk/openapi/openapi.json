@@ -13045,6 +13045,135 @@
         ]
       }
     },
+    "/organizations/{organization_id}/publishers/{publisher_id}/availability-window": {
+      "get": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "GET /organizations/:org_id/publishers/:publisher_id/availability-window",
+        "operationId": "get_publisher_availability_window",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "description": "Organization ID or 'default' for authenticated user's default organization",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "publisher_id",
+            "in": "path",
+            "description": "Publisher ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The publisher's availability window configuration and current status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_PublisherAvailabilityWindowResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not authorized, or the caller is not the organization's built-in Owner or Admin (`publisher_pricing_owner_or_admin_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Publisher not found"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "PUT /organizations/:org_id/publishers/:publisher_id/availability-window",
+        "operationId": "update_publisher_availability_window",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "description": "Organization ID or 'default' for authenticated user's default organization",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "publisher_id",
+            "in": "path",
+            "description": "Publisher ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePublisherAvailabilityWindowRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The publisher's availability window configuration and live status after the update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_PublisherAvailabilityWindowResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid availability window configuration"
+          },
+          "403": {
+            "description": "Not authorized, or the caller is not the organization's built-in Owner or Admin (`publisher_pricing_owner_or_admin_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Publisher not found"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        }
+      }
+    },
     "/organizations/{organization_id}/publishers/{publisher_id}/catalog/admit": {
       "post": {
         "tags": [
@@ -35167,6 +35296,7 @@
               "reward_atomic",
               "reward_usd",
               "status",
+              "requires_paid_task",
               "funded_atomic",
               "paid_atomic",
               "refunded_atomic",
@@ -35214,6 +35344,10 @@
                 "type": "integer",
                 "format": "int64",
                 "description": "Total returned to funders, in atomic USD units."
+              },
+              "requires_paid_task": {
+                "type": "boolean",
+                "description": "Whether a referred hire must complete a paid task inside the 30-day hold\nto earn the reward."
               },
               "reward_atomic": {
                 "type": "integer",
@@ -40721,6 +40855,54 @@
           }
         }
       },
+      "DataResponse_PublisherAvailabilityWindowResponse": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "A publisher's daily availability window configuration and current live status.",
+            "properties": {
+              "config": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PublisherAvailabilityWindowConfig",
+                    "description": "Saved availability window configuration, or null when unconfigured."
+                  }
+                ]
+              },
+              "status": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PublisherAvailabilityWindowStatus",
+                    "description": "Live cycle status when the availability window is configured and enabled, otherwise null."
+                  }
+                ]
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
       "DataResponse_PublisherCatalogReconcileReport": {
         "type": "object",
         "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
@@ -41186,6 +41368,17 @@
               "auth_type": {
                 "type": "string",
                 "description": "Upstream authentication mode."
+              },
+              "availability_window": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PublisherAvailabilityWindowStatus",
+                    "description": "Live daily availability window status when enabled for this publisher."
+                  }
+                ]
               },
               "billing_model": {
                 "type": "string"
@@ -47072,6 +47265,17 @@
                   "type": "string",
                   "description": "Upstream authentication mode."
                 },
+                "availability_window": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PublisherAvailabilityWindowStatus",
+                      "description": "Live daily availability window status when enabled for this publisher."
+                    }
+                  ]
+                },
                 "billing_model": {
                   "type": "string"
                 },
@@ -51806,8 +52010,9 @@
       },
       "ManagedAgentEarningsCharge": {
         "type": "object",
-        "description": "One settled charge. Carries no run content and no hirer identity.",
+        "description": "One settled charge. Carries no run content, no order contents, and no hirer identity.",
         "required": [
+          "kind",
           "run_id",
           "template_id",
           "template_slug",
@@ -51830,6 +52035,10 @@
             "example": "490000",
             "pattern": "^(0|-?[1-9][0-9]*)$"
           },
+          "kind": {
+            "$ref": "#/components/schemas/ManagedAgentEarningsChargeKind",
+            "description": "Whether this charge is a task fee or a per-order fee."
+          },
           "owner_share_atomic": {
             "type": "string",
             "example": "490000",
@@ -51848,6 +52057,14 @@
             "type": "string"
           }
         }
+      },
+      "ManagedAgentEarningsChargeKind": {
+        "type": "string",
+        "description": "Kind of settled charge in the managed agent earnings charges list.",
+        "enum": [
+          "task_fee",
+          "order_fee"
+        ]
       },
       "ManagedAgentEarningsCharges": {
         "type": "object",
@@ -52055,7 +52272,7 @@
           },
           "earned_atomic": {
             "type": "string",
-            "description": "Owner shares of every settled charge, and the organization's shares of add-on sales\nthat weren't refunded. Reserved and released fees earn nothing.",
+            "description": "Owner shares of every settled task and order fee charge, and the organization's shares\nof add-on sales that weren't refunded. Reserved, held, and released fees earn nothing.",
             "example": "490000",
             "pattern": "^(0|-?[1-9][0-9]*)$"
           },
@@ -52154,6 +52371,12 @@
           "template_slug"
         ],
         "properties": {
+          "company": {
+            "type": "string",
+            "description": "Omit unless opening a paying company's invite link. Accepted only with the shopping journey.",
+            "maxLength": 60,
+            "minLength": 1
+          },
           "journey": {
             "$ref": "#/components/schemas/ManagedAgentEntryJourney",
             "description": "`shopping` requests a private shopping conversation for the template's store. `hiring`\nrequests the hiring workspace and never resolves a shopping or merchant conversation.\nOmit to keep automatic Employer, merchant and hiring entry."
@@ -53218,6 +53441,7 @@
           "reward_atomic",
           "reward_usd",
           "status",
+          "requires_paid_task",
           "funded_atomic",
           "paid_atomic",
           "refunded_atomic",
@@ -53265,6 +53489,10 @@
             "type": "integer",
             "format": "int64",
             "description": "Total returned to funders, in atomic USD units."
+          },
+          "requires_paid_task": {
+            "type": "boolean",
+            "description": "Whether a referred hire must complete a paid task inside the 30-day hold\nto earn the reward."
           },
           "reward_atomic": {
             "type": "integer",
@@ -60306,6 +60534,17 @@
                   "type": "string",
                   "description": "Upstream authentication mode."
                 },
+                "availability_window": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PublisherAvailabilityWindowStatus",
+                      "description": "Live daily availability window status when enabled for this publisher."
+                    }
+                  ]
+                },
                 "billing_model": {
                   "type": "string"
                 },
@@ -62593,6 +62832,141 @@
           }
         }
       },
+      "PublisherAvailabilityWindowConfig": {
+        "type": "object",
+        "description": "Configuration for a publisher's dynamic daily availability window.",
+        "required": [
+          "enabled",
+          "window_start_minute_utc",
+          "base_daily_budget_usd",
+          "hourly_compute_cost_usd",
+          "idle_buffer_seconds",
+          "exclude_owner_org",
+          "revenue_excluded_wallets"
+        ],
+        "properties": {
+          "base_daily_budget_usd": {
+            "type": "string",
+            "description": "Minimum daily compute budget in US dollars before external usage expands the window.",
+            "example": "500.00"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the daily availability window is active."
+          },
+          "exclude_owner_org": {
+            "type": "boolean",
+            "description": "Whether usage paid by the publisher's owning organization is excluded from window expansion."
+          },
+          "hourly_compute_cost_usd": {
+            "type": "string",
+            "description": "Hourly compute cost in US dollars used to convert daily budget into active hours.",
+            "example": "74.45"
+          },
+          "idle_buffer_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Trailing idle buffer in seconds subtracted from the active window duration."
+          },
+          "revenue_excluded_wallets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Additional wallet addresses excluded from window expansion revenue calculations."
+          },
+          "window_start_minute_utc": {
+            "type": "integer",
+            "format": "int32",
+            "description": "UTC start of the daily cycle in minutes after midnight (whole UTC hours, 0 to 1380)."
+          }
+        }
+      },
+      "PublisherAvailabilityWindowResponse": {
+        "type": "object",
+        "description": "A publisher's daily availability window configuration and current live status.",
+        "properties": {
+          "config": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PublisherAvailabilityWindowConfig",
+                "description": "Saved availability window configuration, or null when unconfigured."
+              }
+            ]
+          },
+          "status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PublisherAvailabilityWindowStatus",
+                "description": "Live cycle status when the availability window is configured and enabled, otherwise null."
+              }
+            ]
+          }
+        }
+      },
+      "PublisherAvailabilityWindowStatus": {
+        "type": "object",
+        "description": "Live status of a publisher's dynamic daily availability window.",
+        "required": [
+          "is_open",
+          "opens_at",
+          "base_daily_budget_usd",
+          "effective_daily_budget_usd",
+          "cycle_revenue_usd",
+          "full_day_budget_usd",
+          "revenue_to_expand_usd"
+        ],
+        "properties": {
+          "base_daily_budget_usd": {
+            "type": "string",
+            "description": "Minimum daily compute budget in US dollars.",
+            "example": "500.00"
+          },
+          "closes_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "End of the current active window, or null when the publisher is open 24/7 for this cycle."
+          },
+          "cycle_revenue_usd": {
+            "type": "string",
+            "description": "Eligible external customer revenue accrued during the current 24-hour cycle in US dollars.",
+            "example": "0.00"
+          },
+          "effective_daily_budget_usd": {
+            "type": "string",
+            "description": "Active daily compute budget in US dollars after applying eligible cycle revenue.",
+            "example": "500.00"
+          },
+          "full_day_budget_usd": {
+            "type": "string",
+            "description": "Daily compute budget in US dollars required for full 24/7 availability.",
+            "example": "1786.80"
+          },
+          "is_open": {
+            "type": "boolean",
+            "description": "Whether the publisher is currently inside its active availability window."
+          },
+          "opens_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Start of the current cycle when open, or start of the next cycle when closed."
+          },
+          "revenue_to_expand_usd": {
+            "type": "string",
+            "description": "Additional eligible revenue in US dollars needed before the window expands past the base budget.",
+            "example": "500.00"
+          }
+        }
+      },
       "PublisherCatalogReconcileReport": {
         "type": "object",
         "required": [
@@ -63740,6 +64114,17 @@
             "type": "string",
             "description": "Upstream authentication mode."
           },
+          "availability_window": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PublisherAvailabilityWindowStatus",
+                "description": "Live daily availability window status when enabled for this publisher."
+              }
+            ]
+          },
           "billing_model": {
             "type": "string"
           },
@@ -64416,6 +64801,13 @@
           "active": {
             "type": "boolean",
             "description": "Whether qualifying hires earn the reward. Activating a campaign requires\nenough unallocated funding for one reward."
+          },
+          "requires_paid_task": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether a referred hire must complete a paid task inside the 30-day hold\nto earn the reward. When omitted, keeps the stored value (false for a\nnew campaign)."
           },
           "reward_atomic": {
             "type": "integer",
@@ -66454,6 +66846,7 @@
           "billed_atomic",
           "running_cost_atomic",
           "sales_atomic",
+          "order_fees_atomic",
           "refunds_atomic",
           "seren_share_atomic",
           "other_sellers_share_atomic",
@@ -66468,6 +66861,10 @@
         ],
         "properties": {
           "billed_atomic": {
+            "type": "string",
+            "pattern": "^(0|-?[1-9][0-9]*)$"
+          },
+          "order_fees_atomic": {
             "type": "string",
             "pattern": "^(0|-?[1-9][0-9]*)$"
           },
@@ -66865,6 +67262,16 @@
           "retains_prompts"
         ],
         "properties": {
+          "availability_window": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PublisherAvailabilityWindowStatus"
+              }
+            ]
+          },
           "base_url": {
             "type": "string"
           },
@@ -67482,6 +67889,22 @@
           }
         }
       },
+      "ShoppingCompany": {
+        "type": "object",
+        "description": "Public identity of the company paying for invited customers on this conversation.",
+        "required": [
+          "handle",
+          "name"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "ShoppingConversation": {
         "type": "object",
         "description": "Continue through the authenticated participant message API using these exact bindings.",
@@ -67504,6 +67927,10 @@
               }
             ]
           },
+          "company": {
+            "$ref": "#/components/schemas/ShoppingCompany",
+            "description": "Present when a company pays for invited customers on this conversation's hire."
+          },
           "conversation_id": {
             "type": "string"
           },
@@ -67515,12 +67942,81 @@
             "type": "integer",
             "format": "int64"
           },
+          "last_order": {
+            "$ref": "#/components/schemas/ShoppingOrderPresentation",
+            "description": "Most recent confirmed paid order in this shopping conversation, if any."
+          },
           "relationship_id": {
             "type": "string",
             "format": "uuid"
           },
           "storefront": {
             "$ref": "#/components/schemas/CheckoutStorefront"
+          }
+        }
+      },
+      "ShoppingOrderPresentation": {
+        "type": "object",
+        "description": "Structured receipt of the customer's most recent confirmed paid order in this conversation.",
+        "required": [
+          "order_number",
+          "submitted_at",
+          "currency",
+          "lines",
+          "subtotal",
+          "discount",
+          "shipping",
+          "tax",
+          "total",
+          "refunded"
+        ],
+        "properties": {
+          "currency": {
+            "$ref": "#/components/schemas/CheckoutCurrency"
+          },
+          "discount": {
+            "$ref": "#/components/schemas/CheckoutAmount"
+          },
+          "fees": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CheckoutAmount"
+              }
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckoutLine"
+            },
+            "description": "Product labels are untrusted text and must be rendered without HTML interpretation."
+          },
+          "order_number": {
+            "type": "string"
+          },
+          "refunded": {
+            "type": "boolean",
+            "description": "Whether a refund has been recorded for this order."
+          },
+          "shipping": {
+            "$ref": "#/components/schemas/CheckoutAmount"
+          },
+          "submitted_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Timestamp when the order was submitted, in RFC 3339 format."
+          },
+          "subtotal": {
+            "$ref": "#/components/schemas/CheckoutAmount"
+          },
+          "tax": {
+            "$ref": "#/components/schemas/CheckoutAmount"
+          },
+          "total": {
+            "$ref": "#/components/schemas/CheckoutAmount"
           }
         }
       },
@@ -70385,6 +70881,54 @@
             ]
           }
         }
+      },
+      "UpdatePublisherAvailabilityWindowRequest": {
+        "type": "object",
+        "description": "Replaces a publisher's daily availability window configuration.",
+        "required": [
+          "enabled",
+          "window_start_minute_utc",
+          "base_daily_budget_usd",
+          "hourly_compute_cost_usd"
+        ],
+        "properties": {
+          "base_daily_budget_usd": {
+            "type": "string",
+            "description": "Minimum daily compute budget in US dollars before external usage expands the window.",
+            "example": "500.00"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the daily availability window is active."
+          },
+          "exclude_owner_org": {
+            "type": "boolean",
+            "description": "Whether usage paid by the publisher's owning organization is excluded from window expansion."
+          },
+          "hourly_compute_cost_usd": {
+            "type": "string",
+            "description": "Hourly compute cost in US dollars used to convert daily budget into active hours.",
+            "example": "74.45"
+          },
+          "idle_buffer_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Trailing idle buffer in seconds subtracted from the active window duration (0 to 86400)."
+          },
+          "revenue_excluded_wallets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Additional wallet addresses excluded from window expansion revenue calculations."
+          },
+          "window_start_minute_utc": {
+            "type": "integer",
+            "format": "int32",
+            "description": "UTC start of the daily cycle in minutes after midnight (whole UTC hours, 0 to 1380)."
+          }
+        },
+        "additionalProperties": false
       },
       "UpdatePublisherModelsRequest": {
         "type": "object",
