@@ -22698,7 +22698,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "List the runs of a managed agent your organization publishes, newest first, including runs of hires by other organizations. Each run shows its run code, release, status, times, how it ended, the most recently reported cleaned script error output and its timestamp, and its model calls, tokens and cost. A hire outside your organization is shown only as `Employer` and a stable number. Filter by ending, start time, Employer number (or `yours`) and release. Only the organization's Owner or Admin can read this; read one run's steps with get_seren_agent_template_run.",
+        description = "List the runs of a managed agent your organization publishes, newest first, including runs of hires by other organizations. Each run shows its run code, release, status, times, how it ended, the most recently reported cleaned script error output and its timestamp, and its model calls, tokens (including uncached and prompt-cache input token counts) and cost. A hire outside your organization is shown only as `Employer` and a stable number. Filter by ending, start time, Employer number (or `yours`) and release. Only the organization's Owner or Admin can read this; read one run's steps with get_seren_agent_template_run.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -22744,7 +22744,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Read one run of a managed agent your organization publishes by its run code (with or without `R-`, any letter case): its release, status, times, how it ended, a failed script's exit code, the most recently reported cleaned script error output and its timestamp, its model calls, tokens and cost, and up to 500 of its steps after `after`, oldest first. To follow a running run, call again with `after` set to the returned `next_after` until `ended_at` is set. Nothing the Employer wrote or supplied is returned. Only the organization's Owner or Admin can read this.",
+        description = "Read one run of a managed agent your organization publishes by its run code (with or without `R-`, any letter case): its release, status, times, how it ended, a failed script's exit code, the most recently reported cleaned script error output and its timestamp, its model calls, tokens (including uncached and prompt-cache input token counts on the run and each stage) and cost, and up to 500 of its steps after `after`, oldest first. To follow a running run, call again with `after` set to the returned `next_after` until `ended_at` is set. Nothing the Employer wrote or supplied is returned. Only the organization's Owner or Admin can read this.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -44730,6 +44730,13 @@ pub(crate) mod tests {
             Mock, MockServer, ResponseTemplate,
             matchers::{header, method, path, query_param_is_missing},
         };
+        let assert_cache_tokens = |item: &serde_json::Value| {
+            assert_eq!(item["input_tokens"], 1254, "{item}");
+            assert_eq!(item["uncached_input_tokens"], 4, "{item}");
+            assert_eq!(item["cache_read_tokens"], 1000, "{item}");
+            assert_eq!(item["cache_write_5m_tokens"], 200, "{item}");
+            assert_eq!(item["cache_write_1h_tokens"], 50, "{item}");
+        };
         let run = serde_json::json!({
             "run_code": "R-7F3K", "employer": "Employer 14", "release": 40,
             "status": "failed", "started_at": "2026-11-11T10:00:00Z",
@@ -44737,10 +44744,31 @@ pub(crate) mod tests {
             "ending_code": "script_exit_nonzero", "exit_code": 2,
             "error_lines": "Traceback (most recent call last):\nValueError: release notes are empty",
             "error_lines_at": "2026-11-11T10:04:58Z",
-            "model_calls": 388, "input_tokens": 120000, "output_tokens": 9000, "cost": "1.25"
+            "model_calls": 388,
+            "input_tokens": 1254,
+            "uncached_input_tokens": 4,
+            "cache_read_tokens": 1000,
+            "cache_write_5m_tokens": 200,
+            "cache_write_1h_tokens": 50,
+            "output_tokens": 9000,
+            "cost": "1.25"
+        });
+        let stage = serde_json::json!({
+            "name": "draft",
+            "started_at": "2026-11-11T10:00:00Z",
+            "ended_at": "2026-11-11T10:04:00Z",
+            "counts": { "drafts": 1 },
+            "model_calls": 388,
+            "input_tokens": 1254,
+            "uncached_input_tokens": 4,
+            "cache_read_tokens": 1000,
+            "cache_write_5m_tokens": 200,
+            "cache_write_1h_tokens": 50,
+            "output_tokens": 9000,
+            "cost": "1.25"
         });
         let timeline = serde_json::json!({"data": {
-            "run": run, "stages": [], "steps": [], "next_after": 0
+            "run": run, "stages": [stage], "steps": [], "next_after": 0
         }});
         let runs = serde_json::json!({"data": [run]});
         let proxy = MockServer::start().await;
@@ -44780,6 +44808,8 @@ pub(crate) mod tests {
             returned["data"]["run"]["error_lines_at"],
             run["error_lines_at"]
         );
+        assert_cache_tokens(&returned["data"]["run"]);
+        assert_cache_tokens(&returned["data"]["stages"][0]);
         assert_eq!(returned, timeline);
 
         let result = server
@@ -44797,6 +44827,7 @@ pub(crate) mod tests {
         let returned = template_catalog_result_json(result);
         assert_eq!(returned["data"][0]["error_lines"], run["error_lines"]);
         assert_eq!(returned["data"][0]["error_lines_at"], run["error_lines_at"]);
+        assert_cache_tokens(&returned["data"][0]);
         assert_eq!(returned, runs);
         proxy.verify().await;
     }

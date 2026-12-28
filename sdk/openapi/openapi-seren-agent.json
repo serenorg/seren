@@ -29070,10 +29070,29 @@
                 "started_at",
                 "model_calls",
                 "input_tokens",
+                "uncached_input_tokens",
+                "cache_read_tokens",
+                "cache_write_5m_tokens",
+                "cache_write_1h_tokens",
                 "output_tokens",
                 "cost"
               ],
               "properties": {
+                "cache_read_tokens": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The part of `input_tokens` read from the prompt cache."
+                },
+                "cache_write_1h_tokens": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The part of `input_tokens` written to the one-hour prompt cache."
+                },
+                "cache_write_5m_tokens": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The part of `input_tokens` written to the five-minute prompt cache."
+                },
                 "cost": {
                   "type": "string",
                   "description": "The run's model cost in USD."
@@ -29160,6 +29179,11 @@
                 "status": {
                   "type": "string",
                   "description": "The run's current status."
+                },
+                "uncached_input_tokens": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The part of `input_tokens` charged at the plain input price."
                 }
               }
             }
@@ -36476,10 +36500,29 @@
           "counts",
           "model_calls",
           "input_tokens",
+          "uncached_input_tokens",
+          "cache_read_tokens",
+          "cache_write_5m_tokens",
+          "cache_write_1h_tokens",
           "output_tokens",
           "cost"
         ],
         "properties": {
+          "cache_read_tokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The part of `input_tokens` read from the prompt cache."
+          },
+          "cache_write_1h_tokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The part of `input_tokens` written to the one-hour prompt cache."
+          },
+          "cache_write_5m_tokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The part of `input_tokens` written to the five-minute prompt cache."
+          },
           "cost": {
             "type": "string",
             "description": "The model cost of those calls in USD."
@@ -36526,6 +36569,11 @@
           "started_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "uncached_input_tokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The part of `input_tokens` charged at the plain input price."
           }
         }
       },
@@ -36642,10 +36690,29 @@
           "started_at",
           "model_calls",
           "input_tokens",
+          "uncached_input_tokens",
+          "cache_read_tokens",
+          "cache_write_5m_tokens",
+          "cache_write_1h_tokens",
           "output_tokens",
           "cost"
         ],
         "properties": {
+          "cache_read_tokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The part of `input_tokens` read from the prompt cache."
+          },
+          "cache_write_1h_tokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The part of `input_tokens` written to the one-hour prompt cache."
+          },
+          "cache_write_5m_tokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The part of `input_tokens` written to the five-minute prompt cache."
+          },
           "cost": {
             "type": "string",
             "description": "The run's model cost in USD."
@@ -36732,6 +36799,11 @@
           "status": {
             "type": "string",
             "description": "The run's current status."
+          },
+          "uncached_input_tokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The part of `input_tokens` charged at the plain input price."
           }
         }
       },
