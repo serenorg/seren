@@ -2175,6 +2175,45 @@ pub struct SetPublisherModelsParams {
     pub models: Vec<seren::PublisherModelEntry>,
 }
 
+/// Parameters for reading a publisher's daily availability window
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GetPublisherAvailabilityWindowParams {
+    /// Publisher ID (UUID) to read the availability window for
+    pub publisher_id: Uuid,
+    /// Organization that owns the publisher. Needed when you belong to more than one.
+    #[serde(default)]
+    pub organization_id: Option<Uuid>,
+}
+
+/// Parameters for configuring a publisher's daily availability window
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetPublisherAvailabilityWindowParams {
+    /// Publisher ID (UUID) to configure the availability window for
+    pub publisher_id: Uuid,
+    /// Organization that owns the publisher. Needed when you belong to more than one.
+    #[serde(default)]
+    pub organization_id: Option<Uuid>,
+    /// Whether the daily availability window is active
+    pub enabled: bool,
+    /// UTC start of the daily cycle in minutes after midnight (whole UTC hours, 0 to 1380)
+    pub window_start_minute_utc: i32,
+    /// Minimum daily compute budget in US dollars before external usage expands the window (decimal string, e.g. "500.00")
+    pub base_daily_budget_usd: String,
+    /// Hourly compute cost in US dollars used to convert daily budget into active hours (decimal string, e.g. "74.45")
+    pub hourly_compute_cost_usd: String,
+    /// Trailing idle buffer in seconds subtracted from the active window duration (0 to 86400). Omit to use the server default.
+    #[serde(default)]
+    pub idle_buffer_seconds: Option<i32>,
+    /// Whether usage paid by the publisher's owning organization is excluded from window expansion. Omit to use the server default.
+    #[serde(default)]
+    pub exclude_owner_org: Option<bool>,
+    /// Additional wallet addresses excluded from window expansion revenue calculations. Omit for none.
+    #[serde(default)]
+    pub revenue_excluded_wallets: Option<Vec<String>>,
+}
+
 /// Parameters for reading a publisher's credential review
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct GetPublisherCredentialReviewParams {
@@ -16700,6 +16739,69 @@ API endpoint: {endpoint}",
         };
         let result = api_client
             .update_publisher_models(&organization_id, &publisher_id, &body)
+            .into_mcp_result()
+            .await?
+            .into_inner();
+
+        Ok(CallToolResult::success(vec![json_content(&result)?]))
+    }
+
+    #[tool(
+        description = "Read a publisher's daily availability window configuration and current live status (whether the window is open, opens_at and closes_at timestamps, base and effective daily compute budgets, eligible cycle revenue, and revenue needed to expand). Config and status are omitted when unconfigured. Works with a sign-in or an API key of the organization that owns the publisher (Owner or Admin). Pass organization_id when you belong to more than one organization.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_publisher_availability_window(
+        &self,
+        Parameters(params): Parameters<GetPublisherAvailabilityWindowParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        let api_client = self.api_client_with_timeout(&extensions, API_TIMEOUT)?;
+        let organization_id = resolve_publisher_organization_id(
+            &api_client,
+            params.organization_id,
+            "get publisher availability window",
+        )
+        .await?;
+
+        let result = api_client
+            .get_publisher_availability_window(&organization_id, &params.publisher_id)
+            .into_mcp_result()
+            .await?
+            .into_inner();
+
+        Ok(CallToolResult::success(vec![json_content(&result)?]))
+    }
+
+    #[tool(
+        description = "Replace a publisher's daily availability window configuration and return the updated configuration and live status. Configures whether the window is active, its UTC cycle start in minutes after midnight (whole UTC hours, 0 to 1380), base daily compute budget in USD, hourly compute cost in USD, optional trailing idle buffer in seconds (0 to 86400), optional exclude_owner_org flag, and optional revenue_excluded_wallets list. Works with a sign-in or an API key of the organization that owns the publisher (Owner or Admin). Pass organization_id when you belong to more than one organization.",
+        annotations(read_only_hint = false, open_world_hint = false)
+    )]
+    async fn set_publisher_availability_window(
+        &self,
+        Parameters(params): Parameters<SetPublisherAvailabilityWindowParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_writes_allowed(&extensions)?;
+
+        let api_client = self.api_client_with_timeout(&extensions, API_TIMEOUT)?;
+        let organization_id = resolve_publisher_organization_id(
+            &api_client,
+            params.organization_id,
+            "set publisher availability window",
+        )
+        .await?;
+
+        let body = seren::UpdatePublisherAvailabilityWindowRequest {
+            enabled: params.enabled,
+            window_start_minute_utc: params.window_start_minute_utc,
+            base_daily_budget_usd: params.base_daily_budget_usd,
+            hourly_compute_cost_usd: params.hourly_compute_cost_usd,
+            idle_buffer_seconds: params.idle_buffer_seconds,
+            exclude_owner_org: params.exclude_owner_org,
+            revenue_excluded_wallets: params.revenue_excluded_wallets.unwrap_or_default(),
+        };
+        let result = api_client
+            .update_publisher_availability_window(&organization_id, &params.publisher_id, &body)
             .into_mcp_result()
             .await?
             .into_inner();
@@ -39853,6 +39955,52 @@ pub(crate) mod tests {
             "minimum_charge": "0.001",
             "reserve_max_charge": "0.05"
         }]);
+        let initial_availability_window = serde_json::json!({
+            "data": {
+                "config": {
+                    "enabled": true,
+                    "window_start_minute_utc": 480,
+                    "base_daily_budget_usd": "500.00",
+                    "hourly_compute_cost_usd": "74.45",
+                    "idle_buffer_seconds": 900,
+                    "exclude_owner_org": true,
+                    "revenue_excluded_wallets": ["0x2222222222222222222222222222222222222222"]
+                },
+                "status": {
+                    "is_open": true,
+                    "opens_at": "2026-12-28T08:00:00Z",
+                    "closes_at": "2026-12-28T14:27:58Z",
+                    "base_daily_budget_usd": "500.00",
+                    "effective_daily_budget_usd": "500.00",
+                    "cycle_revenue_usd": "0.00",
+                    "full_day_budget_usd": "1786.80",
+                    "revenue_to_expand_usd": "500.00"
+                }
+            }
+        });
+        let updated_availability_window = serde_json::json!({
+            "data": {
+                "config": {
+                    "enabled": true,
+                    "window_start_minute_utc": 600,
+                    "base_daily_budget_usd": "750.00",
+                    "hourly_compute_cost_usd": "74.45",
+                    "idle_buffer_seconds": 600,
+                    "exclude_owner_org": false,
+                    "revenue_excluded_wallets": ["0x3333333333333333333333333333333333333333"]
+                },
+                "status": {
+                    "is_open": true,
+                    "opens_at": "2026-12-28T10:00:00Z",
+                    "closes_at": "2026-12-28T19:54:24Z",
+                    "base_daily_budget_usd": "750.00",
+                    "effective_daily_budget_usd": "750.00",
+                    "cycle_revenue_usd": "0.00",
+                    "full_day_budget_usd": "1786.80",
+                    "revenue_to_expand_usd": "750.00"
+                }
+            }
+        });
 
         Mock::given(method("GET"))
             .and(path("/organizations"))
@@ -39919,6 +40067,25 @@ pub(crate) mod tests {
             .expect(1)
             .mount(&proxy)
             .await;
+        let availability_window_path = format!(
+            "/organizations/{organization_id}/publishers/{publisher_id}/availability-window"
+        );
+        Mock::given(method("GET"))
+            .and(path(availability_window_path.as_str()))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(initial_availability_window.clone()),
+            )
+            .expect(1)
+            .mount(&proxy)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path(availability_window_path.as_str()))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(updated_availability_window.clone()),
+            )
+            .expect(2)
+            .mount(&proxy)
+            .await;
 
         let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
 
@@ -39942,6 +40109,49 @@ pub(crate) mod tests {
             set_tool.annotations.as_ref().and_then(|a| a.read_only_hint),
             Some(false)
         );
+        let get_window_tool = tools
+            .iter()
+            .find(|tool| tool.name == "get_publisher_availability_window")
+            .expect("get_publisher_availability_window tool is registered");
+        assert_eq!(
+            get_window_tool
+                .annotations
+                .as_ref()
+                .and_then(|a| a.read_only_hint),
+            Some(true)
+        );
+        let set_window_tool = tools
+            .iter()
+            .find(|tool| tool.name == "set_publisher_availability_window")
+            .expect("set_publisher_availability_window tool is registered");
+        assert_eq!(
+            set_window_tool
+                .annotations
+                .as_ref()
+                .and_then(|a| a.read_only_hint),
+            Some(false)
+        );
+
+        assert!(
+            serde_json::from_value::<GetPublisherAvailabilityWindowParams>(serde_json::json!({
+                "publisher_id": publisher_id,
+                "unexpected": true
+            }))
+            .is_err(),
+            "get_publisher_availability_window rejects unknown fields"
+        );
+        assert!(
+            serde_json::from_value::<SetPublisherAvailabilityWindowParams>(serde_json::json!({
+                "publisher_id": publisher_id,
+                "enabled": true,
+                "window_start_minute_utc": 600,
+                "base_daily_budget_usd": "750.00",
+                "hourly_compute_cost_usd": "74.45",
+                "unexpected": true
+            }))
+            .is_err(),
+            "set_publisher_availability_window rejects unknown fields"
+        );
 
         let read_only_err = server
             .set_publisher_models(
@@ -39961,6 +40171,31 @@ pub(crate) mod tests {
             read_only_err.message.to_lowercase().contains("read-only"),
             "unexpected read-only error: {}",
             read_only_err.message
+        );
+        let window_read_only_err = server
+            .set_publisher_availability_window(
+                Parameters(
+                    serde_json::from_value(serde_json::json!({
+                        "publisher_id": publisher_id,
+                        "organization_id": organization_id,
+                        "enabled": true,
+                        "window_start_minute_utc": 600,
+                        "base_daily_budget_usd": "750.00",
+                        "hourly_compute_cost_usd": "74.45"
+                    }))
+                    .expect("set_publisher_availability_window params"),
+                ),
+                extensions_with_headers(&[("x-read-only", "true")]),
+            )
+            .await
+            .expect_err("set_publisher_availability_window refuses read-only mode before network");
+        assert!(
+            window_read_only_err
+                .message
+                .to_lowercase()
+                .contains("read-only"),
+            "unexpected read-only error: {}",
+            window_read_only_err.message
         );
         assert!(proxy.received_requests().await.unwrap().is_empty());
 
@@ -40017,6 +40252,67 @@ pub(crate) mod tests {
             serde_json::from_str(&pricing_result.content[0].as_text().unwrap().text).unwrap();
         assert_eq!(pricing_body["data"]["usage_pricing"], usage_pricing);
 
+        let get_window_result = server
+            .get_publisher_availability_window(
+                Parameters(
+                    serde_json::from_value(serde_json::json!({
+                        "publisher_id": publisher_id
+                    }))
+                    .expect("get_publisher_availability_window params"),
+                ),
+                extensions_with_headers(&[]),
+            )
+            .await
+            .expect("get_publisher_availability_window returns availability window");
+        let get_window_body: serde_json::Value =
+            serde_json::from_str(&get_window_result.content[0].as_text().unwrap().text).unwrap();
+        assert_eq!(get_window_body, initial_availability_window);
+
+        let set_window_result = server
+            .set_publisher_availability_window(
+                Parameters(
+                    serde_json::from_value(serde_json::json!({
+                        "publisher_id": publisher_id,
+                        "organization_id": organization_id,
+                        "enabled": true,
+                        "window_start_minute_utc": 600,
+                        "base_daily_budget_usd": "750.00",
+                        "hourly_compute_cost_usd": "74.45",
+                        "idle_buffer_seconds": 600,
+                        "exclude_owner_org": false,
+                        "revenue_excluded_wallets": ["0x3333333333333333333333333333333333333333"]
+                    }))
+                    .expect("set_publisher_availability_window params"),
+                ),
+                extensions_with_headers(&[]),
+            )
+            .await
+            .expect("set_publisher_availability_window saves availability window");
+        let set_window_body: serde_json::Value =
+            serde_json::from_str(&set_window_result.content[0].as_text().unwrap().text).unwrap();
+        assert_eq!(set_window_body, updated_availability_window);
+
+        let set_window_minimal_result = server
+            .set_publisher_availability_window(
+                Parameters(
+                    serde_json::from_value(serde_json::json!({
+                        "publisher_id": publisher_id,
+                        "enabled": false,
+                        "window_start_minute_utc": 0,
+                        "base_daily_budget_usd": "100.00",
+                        "hourly_compute_cost_usd": "25.00"
+                    }))
+                    .expect("set_publisher_availability_window minimal params"),
+                ),
+                extensions_with_headers(&[]),
+            )
+            .await
+            .expect("set_publisher_availability_window works with omitted optional fields");
+        let set_window_minimal_body: serde_json::Value =
+            serde_json::from_str(&set_window_minimal_result.content[0].as_text().unwrap().text)
+                .unwrap();
+        assert_eq!(set_window_minimal_body, updated_availability_window);
+
         let requests = proxy.received_requests().await.unwrap();
         let models_put = requests
             .iter()
@@ -40040,6 +40336,47 @@ pub(crate) mod tests {
         let sent_pricing: serde_json::Value = pricing_put.body_json().expect("JSON pricing body");
         assert_eq!(sent_pricing["asset_id"], asset_id.to_string());
         assert_eq!(sent_pricing["usage_pricing"], usage_pricing);
+
+        assert!(
+            requests.iter().any(|request| {
+                request.method.as_str() == "GET"
+                    && request.url.path() == availability_window_path.as_str()
+            }),
+            "get_publisher_availability_window sends GET to availability-window route"
+        );
+        let window_puts: Vec<_> = requests
+            .iter()
+            .filter(|request| {
+                request.method.as_str() == "PUT"
+                    && request.url.path() == availability_window_path.as_str()
+            })
+            .collect();
+        assert_eq!(window_puts.len(), 2);
+        assert_eq!(
+            window_puts[0]
+                .body_json::<serde_json::Value>()
+                .expect("JSON availability-window full body"),
+            serde_json::json!({
+                "enabled": true,
+                "window_start_minute_utc": 600,
+                "base_daily_budget_usd": "750.00",
+                "hourly_compute_cost_usd": "74.45",
+                "idle_buffer_seconds": 600,
+                "exclude_owner_org": false,
+                "revenue_excluded_wallets": ["0x3333333333333333333333333333333333333333"]
+            })
+        );
+        assert_eq!(
+            window_puts[1]
+                .body_json::<serde_json::Value>()
+                .expect("JSON availability-window minimal body"),
+            serde_json::json!({
+                "enabled": false,
+                "window_start_minute_utc": 0,
+                "base_daily_budget_usd": "100.00",
+                "hourly_compute_cost_usd": "25.00"
+            })
+        );
     }
 
     #[tokio::test]
@@ -44337,6 +44674,7 @@ pub(crate) mod tests {
                 "billed_atomic": "0",
                 "running_cost_atomic": "0",
                 "sales_atomic": "0",
+                "order_fees_atomic": "0",
                 "refunds_atomic": "0",
                 "seren_share_atomic": "0",
                 "other_sellers_share_atomic": "0",
