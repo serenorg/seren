@@ -15,6 +15,15 @@ fn assert_error_lines(run: &Value) {
     assert_eq!(run["error_lines_at"], ERROR_LINES_AT, "{run}");
 }
 
+/// Run summaries and stages preserve the four-way prompt-cache input token split.
+fn assert_prompt_cache_tokens(item: &Value) {
+    assert_eq!(item["input_tokens"], 1254, "{item}");
+    assert_eq!(item["uncached_input_tokens"], 4, "{item}");
+    assert_eq!(item["cache_read_tokens"], 1000, "{item}");
+    assert_eq!(item["cache_write_5m_tokens"], 200, "{item}");
+    assert_eq!(item["cache_write_1h_tokens"], 50, "{item}");
+}
+
 // Fixtures follow the bundled `ManagedAgentRunSummary` and `ManagedAgentRunTimeline` schemas.
 fn run(ended: bool) -> Value {
     json!({
@@ -30,7 +39,28 @@ fn run(ended: bool) -> Value {
         "error_lines": if ended { json!(ERROR_LINES) } else { Value::Null },
         "error_lines_at": if ended { json!(ERROR_LINES_AT) } else { Value::Null },
         "model_calls": 388,
-        "input_tokens": 120000,
+        "input_tokens": 1254,
+        "uncached_input_tokens": 4,
+        "cache_read_tokens": 1000,
+        "cache_write_5m_tokens": 200,
+        "cache_write_1h_tokens": 50,
+        "output_tokens": 9000,
+        "cost": "1.25"
+    })
+}
+
+fn stage(ended: bool) -> Value {
+    json!({
+        "name": "draft",
+        "started_at": "2026-11-11T10:00:00Z",
+        "ended_at": if ended { json!("2026-11-11T10:04:00Z") } else { Value::Null },
+        "counts": { "drafts": 1 },
+        "model_calls": 388,
+        "input_tokens": 1254,
+        "uncached_input_tokens": 4,
+        "cache_read_tokens": 1000,
+        "cache_write_5m_tokens": 200,
+        "cache_write_1h_tokens": 50,
         "output_tokens": 9000,
         "cost": "1.25"
     })
@@ -53,7 +83,7 @@ fn step(id: i64, name: &str) -> Value {
 fn timeline(ended: bool, steps: Vec<Value>, next_after: i64) -> Value {
     json!({"data": {
         "run": run(ended),
-        "stages": [],
+        "stages": [stage(ended)],
         "steps": steps,
         "next_after": next_after
     }})
@@ -178,6 +208,8 @@ async fn managed_template_runs_prints_the_listed_runs_as_json() {
     assert_clean_success(&output);
     let documents = json_documents(&output.stdout);
     assert_error_lines(&documents[0]["data"][0]);
+    assert_prompt_cache_tokens(&documents[0]["data"][0]);
+    assert_prompt_cache_tokens(&documents[0]["data"][1]);
     assert_eq!(documents, vec![without_nulls(response)]);
     server.verify().await;
 }
@@ -207,6 +239,8 @@ async fn reading_an_ended_run_prints_its_error_lines() {
     assert_clean_success(&output);
     let documents = json_documents(&output.stdout);
     assert_error_lines(&documents[0]["data"]["run"]);
+    assert_prompt_cache_tokens(&documents[0]["data"]["run"]);
+    assert_prompt_cache_tokens(&documents[0]["data"]["stages"][0]);
     assert_eq!(documents, vec![without_nulls(response)]);
     server.verify().await;
 }
@@ -255,7 +289,10 @@ async fn following_a_run_stops_once_a_read_shows_it_ended() {
     .await;
     assert_clean_success(&output);
     let documents = json_documents(&output.stdout);
+    assert_prompt_cache_tokens(&documents[0]["data"]["run"]);
+    assert_prompt_cache_tokens(&documents[0]["data"]["stages"][0]);
     assert_error_lines(&documents[2]["data"]);
+    assert_prompt_cache_tokens(&documents[2]["data"]);
     assert!(
         started.elapsed() >= Duration::from_secs(5),
         "the second read waits for the follow interval"
