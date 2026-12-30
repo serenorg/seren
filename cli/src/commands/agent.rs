@@ -4861,7 +4861,7 @@ pub async fn managed_agent_onboarding_cancel(
 pub async fn managed_agent_list(ctx: &CommandContext) -> Result<()> {
     let client = ctx.client().await?;
     let response = client
-        .seren_agent_list_deployments()
+        .seren_agent_list_deployments(None)
         .await
         .map_err(|e| anyhow::anyhow!("Failed to list seren-agent deployments: {}", e))?
         .into_inner();
@@ -5508,7 +5508,7 @@ pub(crate) async fn managed_agent_deployment_summary(
     deployment_id: Uuid,
 ) -> Result<seren::CloudDeploymentSummary> {
     let view = client
-        .seren_agent_list_deployments()
+        .seren_agent_list_deployments(None)
         .await
         .map_err(|error| anyhow::anyhow!("Failed to list managed agent deployments: {error}"))?
         .into_inner()

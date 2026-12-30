@@ -110,7 +110,7 @@ async fn managed_pricing_success_bodies_preserve_fee_and_cost_contracts() {
         assert_prices(&detail["data"]["run_kinds"], &run_kinds);
         assert_prices(&detail["data"]["spend_limits"]["run_kinds"], &run_kinds);
         let list = client
-            .seren_agent_list_deployments()
+            .seren_agent_list_deployments(None)
             .await
             .unwrap()
             .into_inner();
@@ -220,7 +220,7 @@ async fn hired_managed_agent_reads_keep_measured_task_costs() {
             .into_inner();
         let detail = serde_json::to_value(detail).unwrap();
         let list = client
-            .seren_agent_list_deployments()
+            .seren_agent_list_deployments(None)
             .await
             .expect("a hired managed agent list with measured task costs decodes")
             .into_inner();

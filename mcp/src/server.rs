@@ -18183,7 +18183,7 @@ API endpoint: {endpoint}",
     ) -> Result<CallToolResult, McpError> {
         let api_client = self.api_client(&extensions)?;
         let response = api_client
-            .seren_agent_list_deployments()
+            .seren_agent_list_deployments(None)
             .into_mcp_result()
             .await?
             .into_inner();
@@ -21264,7 +21264,7 @@ API endpoint: {endpoint}",
         .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
         let api_client = self.api_client(&extensions)?;
         let deployments = api_client
-            .seren_agent_list_deployments()
+            .seren_agent_list_deployments(None)
             .into_mcp_result()
             .await?
             .into_inner()
@@ -21362,7 +21362,7 @@ API endpoint: {endpoint}",
             self.passwords_user_signing_auth(&extensions).await?;
         let client = self.api_client_for_bearer(&bearer, &extensions)?;
         let organization_id = client
-            .seren_agent_list_deployments()
+            .seren_agent_list_deployments(None)
             .into_mcp_result()
             .await?
             .into_inner()
@@ -21521,7 +21521,7 @@ API endpoint: {endpoint}",
         })?;
         let api_client = self.api_client(&extensions)?;
         let deployments = api_client
-            .seren_agent_list_deployments()
+            .seren_agent_list_deployments(None)
             .into_mcp_result()
             .await?
             .into_inner()
@@ -21771,7 +21771,7 @@ API endpoint: {endpoint}",
         ensure_managed_deployment_mutation_allowed(&extensions, ManagedDeploymentMutation::Update)?;
         let api_client = self.api_client(&extensions)?;
         let deployments = api_client
-            .seren_agent_list_deployments()
+            .seren_agent_list_deployments(None)
             .into_mcp_result()
             .await?
             .into_inner()
@@ -22033,7 +22033,7 @@ API endpoint: {endpoint}",
         ensure_managed_deployment_mutation_allowed(&extensions, ManagedDeploymentMutation::Update)?;
         let api_client = self.api_client(&extensions)?;
         let deployments = api_client
-            .seren_agent_list_deployments()
+            .seren_agent_list_deployments(None)
             .into_mcp_result()
             .await?
             .into_inner()
@@ -22208,7 +22208,7 @@ API endpoint: {endpoint}",
         ensure_managed_deployment_mutation_allowed(&extensions, ManagedDeploymentMutation::Update)?;
         let api_client = self.api_client(&extensions)?;
         let deployments = api_client
-            .seren_agent_list_deployments()
+            .seren_agent_list_deployments(None)
             .into_mcp_result()
             .await?
             .into_inner()
@@ -22481,7 +22481,7 @@ API endpoint: {endpoint}",
         ensure_managed_deployment_mutation_allowed(&extensions, ManagedDeploymentMutation::Update)?;
         let api_client = self.api_client(&extensions)?;
         let deployments = api_client
-            .seren_agent_list_deployments()
+            .seren_agent_list_deployments(None)
             .into_mcp_result()
             .await?
             .into_inner()
@@ -44751,7 +44751,12 @@ pub(crate) mod tests {
             "cache_write_5m_tokens": 200,
             "cache_write_1h_tokens": 50,
             "output_tokens": 9000,
-            "cost": "1.25"
+            "cost": "1.25",
+            "owner_paid_model_calls": 3,
+            "owner_paid_input_tokens": 120,
+            "owner_paid_cache_read_tokens": 100,
+            "owner_paid_output_tokens": 40,
+            "owner_paid_cost": "0.02"
         });
         let stage = serde_json::json!({
             "name": "draft",
