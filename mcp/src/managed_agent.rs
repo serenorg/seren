@@ -37,7 +37,111 @@ const MCP_CONVERSATION: &str = "mcp";
 const GIVE_TASK: &str = "give_task";
 const GET_REPORT: &str = "get_report";
 const HIRE: &str = "hire";
+const LIST_SUPPORT_CARDS: &str = "list_support_cards";
+const DECIDE_SUPPORT_CARD: &str = "decide_support_card";
+const FUND_WALLET: &str = "fund_wallet";
 const TASK_TOOL_PREFIX: &str = "task_";
+const WALLET_CONSOLE_URL: &str = "https://console.serendb.com/wallet";
+const SEREN_MODELS_BASE_URL: &str = "https://api.serendb.com/publishers/seren-models/v1";
+const MIN_DEPOSIT_CENTS: i64 = 500;
+const MAX_DEPOSIT_CENTS: i64 = 30_000;
+
+#[derive(Deserialize)]
+struct SupportCardAmount {
+    label: String,
+    value: String,
+}
+
+#[derive(Deserialize)]
+struct SupportCard {
+    id: Uuid,
+    #[allow(dead_code)]
+    kind: String,
+    status: String,
+    title: String,
+    body: String,
+    #[serde(default)]
+    amounts: Vec<SupportCardAmount>,
+    #[serde(default)]
+    creates_api_key: bool,
+    #[serde(default)]
+    created_api_key: Option<String>,
+    #[serde(default)]
+    expires_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct WalletBalanceSource {
+    source: String,
+    kind: String,
+    balance_atomic: i64,
+}
+
+#[derive(Deserialize)]
+struct WalletBalanceData {
+    #[serde(default)]
+    funded_balance_atomic: i64,
+    #[serde(default)]
+    by_source: Vec<WalletBalanceSource>,
+}
+
+#[derive(Deserialize)]
+struct DepositData {
+    checkout_url: String,
+    #[serde(default)]
+    amount_usd: Option<String>,
+    #[serde(default)]
+    bonus_usd: Option<String>,
+    #[serde(default)]
+    total_usd: Option<String>,
+}
+
+fn is_free_to_hirer(listing: &Value) -> bool {
+    listing
+        .pointer("/catalog/free_to_hirer")
+        .and_then(Value::as_bool)
+        == Some(true)
+}
+
+fn card_requests_full_access(card: &SupportCard) -> bool {
+    card.creates_api_key
+        && (card.amounts.iter().any(|item| {
+            item.label.eq_ignore_ascii_case("access")
+                && item.value.eq_ignore_ascii_case("full access")
+        }) || card
+            .body
+            .to_ascii_lowercase()
+            .contains("full access to your account"))
+}
+
+fn format_card_summary(card: &SupportCard) -> String {
+    let mut lines = vec![
+        format!("Card ID: {}", card.id),
+        format!("Title: {}", card.title),
+        format!("Status: {}", card.status),
+        format!("Details: {}", card.body),
+    ];
+    for amount in &card.amounts {
+        lines.push(format!("{}: {}", amount.label, amount.value));
+    }
+    if let Some(expires_at) = card.expires_at.as_deref() {
+        lines.push(format!("Expires: {expires_at}"));
+    }
+    lines.join("\n")
+}
+
+fn eligible_any_publisher_atomic(wallet: &WalletBalanceData) -> i64 {
+    if !wallet.by_source.is_empty() {
+        wallet
+            .by_source
+            .iter()
+            .filter(|entry| entry.kind == "funded" || entry.source == "admin_grant")
+            .map(|entry| entry.balance_atomic.max(0))
+            .sum()
+    } else {
+        wallet.funded_balance_atomic.max(0)
+    }
+}
 
 #[derive(Deserialize, schemars::JsonSchema)]
 struct HireArguments {
@@ -356,6 +460,11 @@ pub(crate) fn not_hired_text(listing: &Value) -> String {
         Some(title) if !title.trim().is_empty() => format!("{name}, {title}"),
         _ => name.to_string(),
     };
+    if is_free_to_hirer(listing) {
+        return format!(
+            "You haven't hired {who}. {name} is free to hire and chat with. Call hire with confirm: true and your IANA timezone (for example, America/Los_Angeles) to start, then ask for the task again."
+        );
+    }
     let rate = listing
         .pointer("/catalog/hourly_rate_atomic")
         .and_then(Value::as_i64)
@@ -622,6 +731,42 @@ impl ManagedAgentMcpServer {
                     .expect("the hire argument schema is JSON")),
             )
             .with_title("Hire"),
+            Tool::new(
+                LIST_SUPPORT_CARDS,
+                format!("List open approval cards requested by {name} (such as pending API key creation cards)."),
+                object_schema(json!({
+                    "type": "object",
+                    "properties": {"deployment_id": deployment_selector_schema()},
+                })),
+            )
+            .with_title("List approval cards"),
+            Tool::new(
+                DECIDE_SUPPORT_CARD,
+                format!("Approve, deny, or revoke an approval card requested by {name}. Show the card's exact details to the user first, then pass confirm: true. Approving a scoped API key card mints and returns the key directly. Unscoped full-account API keys must be approved on the website."),
+                object_schema(json!({
+                    "type": "object",
+                    "properties": {
+                        "card_id": {"type": "string", "format": "uuid", "description": "The approval card ID from get_report or list_support_cards."},
+                        "decision": {"type": "string", "enum": ["approve", "deny", "revoke"], "description": "Decision to apply to the approval card."},
+                        "confirm": {"type": "boolean", "description": "Set true only after the user has explicitly confirmed the card's details."},
+                        "deployment_id": deployment_selector_schema()
+                    },
+                    "required": ["card_id", "decision", "confirm"],
+                })),
+            )
+            .with_title("Decide approval card"),
+            Tool::new(
+                FUND_WALLET,
+                "Create a Stripe Checkout link to add purchased SerenBucks ($5 to $300 USD) to the user's Seren wallet so they can pay for inference and outside publishers.",
+                object_schema(json!({
+                    "type": "object",
+                    "properties": {
+                        "amount_usd": {"type": "number", "minimum": 5, "maximum": 300, "description": "USD amount to deposit into SerenBucks (between $5 and $300, e.g. 10 or 25)."}
+                    },
+                    "required": ["amount_usd"],
+                })),
+            )
+            .with_title("Fund SerenBucks wallet"),
         ];
         for tool in listing
             .get("mcp_tools")
@@ -900,6 +1045,15 @@ impl ManagedAgentMcpServer {
         match tool_name {
             HIRE => return self.hire(&listing, &arguments, &bearer, extensions).await,
             GET_REPORT => return self.get_report(&listing, &arguments, &bearer).await,
+            LIST_SUPPORT_CARDS => {
+                return self.list_support_cards(&listing, &arguments, &bearer).await;
+            }
+            DECIDE_SUPPORT_CARD => {
+                return self
+                    .decide_support_card(&listing, &page_slug, &arguments, &bearer, extensions)
+                    .await;
+            }
+            FUND_WALLET => return self.fund_wallet(&arguments, &bearer, extensions).await,
             _ => {}
         }
         let message = if tool_name == GIVE_TASK {
@@ -1104,7 +1258,325 @@ impl ManagedAgentMcpServer {
         self.pictures.attach(&mut content).await;
         self.attach_files(&job, bearer, &[reply], &mut content)
             .await?;
+        let pending_cards: Vec<SupportCard> = self
+            .fetch_support_cards(job.deployment_id, bearer)
+            .await
+            .into_iter()
+            .filter(|card| card.status == "pending")
+            .collect();
+        if !pending_cards.is_empty() {
+            let formatted: Vec<String> = pending_cards.iter().map(format_card_summary).collect();
+            content.push(ContentBlock::text(format!(
+                "Pending approval card(s) requiring user confirmation:\n\n{}\n\nReview the exact details above with the user, then call {DECIDE_SUPPORT_CARD} with card_id, decision (\"approve\" or \"deny\"), and confirm: true.",
+                formatted.join("\n\n---\n\n")
+            )));
+        }
         Ok(CallToolResponse::Complete(CallToolResult::success(content)))
+    }
+
+    async fn fetch_support_cards_checked(
+        &self,
+        deployment_id: Uuid,
+        bearer: &str,
+    ) -> Result<Vec<SupportCard>, (reqwest::StatusCode, Value)> {
+        let started = std::time::Instant::now();
+        let url = format!(
+            "{}/{CLOUD_PUBLISHER}/deployments/{deployment_id}/support-cards",
+            self.api_base_url
+        );
+        let (status, body) = match self.send(self.http.get(url), bearer).await {
+            Ok(response) => response,
+            Err(_) => {
+                return Err((
+                    reqwest::StatusCode::BAD_GATEWAY,
+                    json!({"error": "Seren is unreachable"}),
+                ));
+            }
+        };
+        if !status.is_success() {
+            return Err((status, body));
+        }
+        let cards: Vec<SupportCard> =
+            serde_json::from_value(body.get("data").cloned().unwrap_or(Value::Null))
+                .unwrap_or_default();
+        let pending_count = cards.iter().filter(|card| card.status == "pending").count();
+        tracing::info!(
+            event = "managed_agent_support_cards_list",
+            count = cards.len(),
+            pending_count,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "Listed managed agent support cards"
+        );
+        Ok(cards)
+    }
+
+    async fn fetch_support_cards(&self, deployment_id: Uuid, bearer: &str) -> Vec<SupportCard> {
+        self.fetch_support_cards_checked(deployment_id, bearer)
+            .await
+            .unwrap_or_default()
+    }
+
+    async fn fetch_eligible_wallet_atomic(&self, bearer: &str) -> Option<i64> {
+        let url = format!("{}/wallet/balance", self.api_base_url);
+        let (status, body) = self.send(self.http.get(url), bearer).await.ok()?;
+        if !status.is_success() {
+            return None;
+        }
+        let wallet: WalletBalanceData =
+            serde_json::from_value(body.get("data").cloned().unwrap_or(body)).ok()?;
+        Some(eligible_any_publisher_atomic(&wallet))
+    }
+
+    async fn list_support_cards(
+        &self,
+        listing: &Value,
+        arguments: &JsonObject,
+        bearer: &str,
+    ) -> Result<CallToolResponse, McpError> {
+        let hires = self.my_hires(listing, bearer).await?;
+        let Some(deployment_id) = select_hire(&hires, arguments)? else {
+            return Ok(text_result(not_hired_text(listing)));
+        };
+        let cards = match self
+            .fetch_support_cards_checked(deployment_id, bearer)
+            .await
+        {
+            Ok(cards) => cards,
+            Err((reqwest::StatusCode::FORBIDDEN, body)) => {
+                return Ok(CallToolResponse::Complete(CallToolResult::error(vec![
+                    ContentBlock::text(format!(
+                        "Could not read approval cards: {}. Sign in via OAuth (not an API key) to approve cards in MCP.",
+                        error_text(&body)
+                    )),
+                ])));
+            }
+            Err((reqwest::StatusCode::NOT_FOUND, _)) => Vec::new(),
+            Err((status, body)) => {
+                return Err(core_error(format!(
+                    "Seren answered {status} for support-cards: {}",
+                    error_text(&body)
+                )));
+            }
+        };
+        if cards.is_empty() {
+            return Ok(text_result("No open approval cards."));
+        }
+        let formatted: Vec<String> = cards.iter().map(format_card_summary).collect();
+        Ok(text_result(formatted.join("\n\n---\n\n")))
+    }
+
+    async fn decide_support_card(
+        &self,
+        listing: &Value,
+        page_slug: &str,
+        arguments: &JsonObject,
+        bearer: &str,
+        extensions: &Extensions,
+    ) -> Result<CallToolResponse, McpError> {
+        crate::server::ensure_writes_allowed(extensions)?;
+        let started = std::time::Instant::now();
+        let card_id: Uuid = arguments
+            .get("card_id")
+            .and_then(Value::as_str)
+            .and_then(|value| value.parse().ok())
+            .ok_or_else(|| McpError::invalid_params("card_id must be a UUID", None))?;
+        let decision = arguments
+            .get("decision")
+            .and_then(Value::as_str)
+            .filter(|value| matches!(*value, "approve" | "deny" | "revoke"))
+            .ok_or_else(|| {
+                McpError::invalid_params(
+                    "decision must be \"approve\", \"deny\", or \"revoke\"",
+                    None,
+                )
+            })?;
+        let confirm = arguments
+            .get("confirm")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let hires = self.my_hires(listing, bearer).await?;
+        let Some(deployment_id) = select_hire(&hires, arguments)? else {
+            return Ok(text_result(not_hired_text(listing)));
+        };
+        let open_cards = self.fetch_support_cards(deployment_id, bearer).await;
+        let matching_card = open_cards.iter().find(|card| card.id == card_id);
+        if !confirm {
+            let preview = matching_card
+                .map(format_card_summary)
+                .unwrap_or_else(|| format!("Card ID: {card_id}\nDecision: {decision}"));
+            return Ok(text_result(format!(
+                "Confirmation required before applying \"{decision}\" to this card:\n\n{preview}\n\nConfirm these exact details with the user, then call {DECIDE_SUPPORT_CARD} again with confirm: true."
+            )));
+        }
+        if decision == "approve" && matching_card.is_some_and(card_requests_full_access) {
+            tracing::info!(
+                event = "managed_agent_support_card_decide",
+                decision,
+                creates_api_key = true,
+                outcome = "full_access_blocked",
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "Blocked full-account API key approval over MCP"
+            );
+            return Ok(CallToolResponse::Complete(CallToolResult::error(vec![
+                ContentBlock::text(format!(
+                    "Full-account API keys cannot be approved over MCP. Approve this card directly at https://serendb.com/{page_slug}, or ask for a scoped model-only key (publisher:seren-models)."
+                )),
+            ])));
+        }
+        let (status, body) = self
+            .post_json(
+                &format!(
+                    "{CLOUD_PUBLISHER}/deployments/{deployment_id}/support-cards/{card_id}/decision"
+                ),
+                json!({ "decision": decision }),
+                bearer,
+            )
+            .await?;
+        if !status.is_success() {
+            let outcome = error_code(&body).unwrap_or_else(|| status.as_u16().to_string());
+            tracing::info!(
+                event = "managed_agent_support_card_decide",
+                decision,
+                creates_api_key = matching_card.is_some_and(|card| card.creates_api_key),
+                outcome = outcome.as_str(),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "Support card decision failed"
+            );
+            let message = if status == reqwest::StatusCode::FORBIDDEN {
+                format!(
+                    "Could not decide approval card: {}. Sign in via OAuth (not an API key), or approve on https://serendb.com/{page_slug}.",
+                    error_text(&body)
+                )
+            } else {
+                format!("Could not decide approval card: {}", error_text(&body))
+            };
+            return Ok(CallToolResponse::Complete(CallToolResult::error(vec![
+                ContentBlock::text(message),
+            ])));
+        }
+        let decided: SupportCard =
+            serde_json::from_value(body.get("data").cloned().unwrap_or(body))
+                .map_err(|error| core_error(format!("Seren returned an invalid card: {error}")))?;
+        tracing::info!(
+            event = "managed_agent_support_card_decide",
+            decision,
+            creates_api_key = decided.creates_api_key,
+            outcome = decided.status.as_str(),
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "Decided managed agent support card"
+        );
+        if let Some(api_key) = decided.created_api_key.as_deref() {
+            let mut lines = vec![
+                format!("Approved: {}", decided.title),
+                format!(
+                    "API Key (available for 15 minutes; never paste into Employee chat): {api_key}"
+                ),
+                format!("OpenAI-compatible Base URL: {SEREN_MODELS_BASE_URL}"),
+            ];
+            match self.fetch_eligible_wallet_atomic(bearer).await {
+                Some(0) => lines.push(format!(
+                    "Wallet funding required before your first call to outside/inference publishers: your eligible SerenBucks balance is $0.00 (promotional signup bonus cannot pay outside providers). Ask the user how much to add ($5 to $300) and call {FUND_WALLET} to generate a Stripe Checkout link, or top up at {WALLET_CONSOLE_URL}."
+                )),
+                Some(eligible_atomic) => lines.push(format!(
+                    "Eligible SerenBucks balance ready for outside/inference publishers: ${}.",
+                    crate::money::format_usd_micros(eligible_atomic)
+                )),
+                None => lines.push(format!(
+                    "Before your first call to outside/inference publishers, confirm you have purchased SerenBucks (promotional signup credits cannot pay outside providers). Call {FUND_WALLET} for a Stripe Checkout link or visit {WALLET_CONSOLE_URL}."
+                )),
+            }
+            return Ok(text_result(lines.join("\n")));
+        }
+        Ok(text_result(format!(
+            "Card {} ({}): {}",
+            decided.id, decided.status, decided.title
+        )))
+    }
+
+    async fn fund_wallet(
+        &self,
+        arguments: &JsonObject,
+        bearer: &str,
+        extensions: &Extensions,
+    ) -> Result<CallToolResponse, McpError> {
+        crate::server::ensure_writes_allowed(extensions)?;
+        let started = std::time::Instant::now();
+        let amount_usd = arguments
+            .get("amount_usd")
+            .and_then(Value::as_f64)
+            .filter(|value| value.is_finite())
+            .ok_or_else(|| {
+                McpError::invalid_params("amount_usd must be a number between 5 and 300", None)
+            })?;
+        let amount_cents = (amount_usd * 100.0).round() as i64;
+        if !(MIN_DEPOSIT_CENTS..=MAX_DEPOSIT_CENTS).contains(&amount_cents) {
+            return Err(McpError::invalid_params(
+                "amount_usd must be between $5.00 and $300.00",
+                None,
+            ));
+        }
+        let (status, body) = self
+            .post_json(
+                "wallet/deposit",
+                json!({ "amount_cents": amount_cents }),
+                bearer,
+            )
+            .await?;
+        if !status.is_success() {
+            let code = error_code(&body);
+            tracing::info!(
+                event = "managed_agent_fund_wallet",
+                amount_cents,
+                outcome = code.as_deref().unwrap_or("error"),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "Wallet deposit initiation failed"
+            );
+            if code.as_deref() == Some("email_unverified") {
+                return Ok(CallToolResponse::Complete(CallToolResult::error(vec![
+                    ContentBlock::text(
+                        "Confirm your email at console.serendb.com, then call fund_wallet again.",
+                    ),
+                ])));
+            }
+            return Ok(CallToolResponse::Complete(CallToolResult::error(vec![
+                ContentBlock::text(format!(
+                    "Could not create wallet funding link: {}. You can also top up directly at {WALLET_CONSOLE_URL}.",
+                    error_text(&body)
+                )),
+            ])));
+        }
+        let deposit: DepositData =
+            serde_json::from_value(body.get("data").cloned().unwrap_or(body)).map_err(|error| {
+                core_error(format!(
+                    "Seren returned an invalid deposit response: {error}"
+                ))
+            })?;
+        tracing::info!(
+            event = "managed_agent_fund_wallet",
+            amount_cents,
+            outcome = "ok",
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "Created wallet deposit checkout link"
+        );
+        let mut lines = vec![
+            "Open this Stripe Checkout link in your browser to fund your SerenBucks wallet:"
+                .to_string(),
+            deposit.checkout_url,
+        ];
+        if let Some(amount) = deposit.amount_usd.as_deref() {
+            let mut summary = format!("Deposit: {amount}");
+            if let Some(bonus) = deposit.bonus_usd.as_deref().filter(|b| *b != "$0.00") {
+                summary.push_str(&format!(" (bonus: {bonus})"));
+            }
+            if let Some(total) = deposit.total_usd.as_deref() {
+                summary.push_str(&format!(" -> total credited: {total}"));
+            }
+            lines.push(summary);
+        }
+        lines.push(format!(
+            "Once checkout completes, your purchased SerenBucks are available immediately for API calls (manage anytime at {WALLET_CONSOLE_URL})."
+        ));
+        Ok(text_result(lines.join("\n")))
     }
 }
 
@@ -1177,7 +1649,7 @@ impl ServerHandler for ManagedAgentMcpServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(server_info)
             .with_instructions(
-                "Give this Seren Employee a task with give_task or one of the declared tools, then fetch the report with get_report and the job ID. If you have not hired the Employee, review the prices and call hire only after the user approves.",
+                "Give this Seren Employee a task with give_task or one of the declared tools, then fetch the report with get_report and the job ID. If you have not hired the Employee, call hire once the user confirms. If get_report or list_support_cards shows a pending approval card (such as creating a scoped API key), confirm its exact details with the user and call decide_support_card with confirm: true. Use fund_wallet to create a Stripe Checkout link when the user needs purchased SerenBucks.",
             )
     }
 }
@@ -2461,5 +2933,248 @@ mod tests {
             "You haven't hired Alina Golub. Running costs and any applicable service fees are charged according to the catalog. Catalog service fees: Quick Buy: $0.500000 per task, plus $0.300000 per order; Sourcing: 25% of recorded running cost, plus 2.5% of USD order total per order; Concierge: $1.000000 per task, plus $0.250000 + 1.25% of USD order total per order; Shopping: $0.150000 per order; Checkout: 0.05% of USD order total per order; Wholesale: $0.500000 + 10% of USD order total per order; WholePercent: 1% of USD order total per order; TenthPercent: 0.1% of USD order total per order; 0.01% of USD order total per order. Review those prices before approving the hire, then call hire and ask for the task again."
         );
         assert!(!order_text.contains("PlainCost"));
+    }
+
+    #[tokio::test]
+    async fn mcp_support_card_provisioning_wallet_funding_and_free_hire_flow() {
+        // 1. Free-to-hirer Employee omits paid-catalog warning copy.
+        let mut free_listing = listing();
+        free_listing["display_name"] = json!("Shan Shen");
+        free_listing["job_title"] = json!("Inference Support Engineer");
+        free_listing["catalog"] = json!({"hourly_rate_atomic": 261, "free_to_hirer": true});
+        let free_text = not_hired_text(&free_listing);
+        assert!(
+            free_text.contains("free to hire and chat with"),
+            "{free_text}"
+        );
+        assert!(!free_text.contains("historical average"), "{free_text}");
+
+        // 2. Pending support cards surface in get_report, respect confirm/full-access guards,
+        //    mint scoped API keys + prompt wallet funding when eligible balance is $0, and
+        //    fund_wallet returns Stripe Checkout URLs.
+        let core = MockServer::start().await;
+        catalog(&core, &free_listing).await;
+        let deployment_id = Uuid::new_v4();
+        mount_hires(&core, &[deployment_id]).await;
+
+        let scoped_card_id = Uuid::new_v4();
+        let full_card_id = Uuid::new_v4();
+        let job = JobId {
+            deployment_id,
+            conversation_id: "mcp".into(),
+            client_message_id: "msg-1".into(),
+        };
+
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/publishers/seren-cloud/deployments/{deployment_id}/conversations/mcp/messages"
+            )))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": {
+                    "messages": [
+                        {"role": "user", "client_message_id": "msg-1", "content": "Get me a key"},
+                        {"role": "assistant", "content": "Approve the card to create your 30-day, model-only key.", "run_summary": {"status": "completed"}}
+                    ],
+                    "has_more": false
+                }
+            })))
+            .mount(&core)
+            .await;
+
+        let scoped_card = json!({
+            "id": scoped_card_id,
+            "kind": "account_action",
+            "status": "pending",
+            "title": "Create an API key",
+            "body": "Approving creates the API key inference with only these permissions: publisher:seren-models. It expires in 30 days. Only you will see the key, on this card.",
+            "amounts": [
+                {"label": "Key name", "value": "inference"},
+                {"label": "Access", "value": "1 listed permissions"},
+                {"label": "Expires", "value": "In 30 days"}
+            ],
+            "creates_api_key": true,
+            "created_api_key": null,
+            "expires_at": "2026-12-30T20:00:00Z"
+        });
+        let full_card = json!({
+            "id": full_card_id,
+            "kind": "account_action",
+            "status": "pending",
+            "title": "Create an API key",
+            "body": "Approving creates the API key admin with full access to your account. It never expires. Only you will see the key, on this card.",
+            "amounts": [
+                {"label": "Key name", "value": "admin"},
+                {"label": "Access", "value": "Full access"},
+                {"label": "Expires", "value": "Never"}
+            ],
+            "creates_api_key": true,
+            "created_api_key": null,
+            "expires_at": "2026-12-30T20:00:00Z"
+        });
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/publishers/seren-cloud/deployments/{deployment_id}/support-cards"
+            )))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [scoped_card, full_card]
+            })))
+            .mount(&core)
+            .await;
+
+        let server = ManagedAgentMcpServer::new(&core.uri(), reqwest::Client::new());
+        let ext = extensions(false);
+
+        // get_report attaches pending approval card summary with card_id & decide_support_card hint
+        let report = server
+            .dispatch_tool(GET_REPORT, arguments(json!({"job_id": job.encode()})), &ext)
+            .await
+            .unwrap();
+        let CallToolResponse::Complete(report_res) = report else {
+            panic!("expected completed report");
+        };
+        let report_json = serde_json::to_value(report_res).unwrap();
+        let combined: String = report_json["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|block| block["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(combined.contains(&scoped_card_id.to_string()), "{combined}");
+        assert!(combined.contains(DECIDE_SUPPORT_CARD), "{combined}");
+
+        // decide_support_card without confirm: true does NOT POST to Core
+        let preview = response_text(
+            server
+                .dispatch_tool(
+                    DECIDE_SUPPORT_CARD,
+                    arguments(
+                        json!({"card_id": scoped_card_id, "decision": "approve", "confirm": false}),
+                    ),
+                    &ext,
+                )
+                .await
+                .unwrap(),
+        );
+        assert!(preview.contains("Confirmation required"), "{preview}");
+        assert!(preview.contains("publisher:seren-models"), "{preview}");
+        assert_no_posts(&core).await;
+
+        // Full-access API key approval is blocked in MCP without posting to Core
+        let blocked = server
+            .dispatch_tool(
+                DECIDE_SUPPORT_CARD,
+                arguments(json!({"card_id": full_card_id, "decision": "approve", "confirm": true})),
+                &ext,
+            )
+            .await
+            .unwrap();
+        let CallToolResponse::Complete(blocked_res) = blocked else {
+            panic!("expected completed blocked result");
+        };
+        assert_eq!(blocked_res.is_error, Some(true));
+        let blocked_text = serde_json::to_value(blocked_res).unwrap()["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(
+            blocked_text.contains("Full-account API keys cannot be approved over MCP"),
+            "{blocked_text}"
+        );
+        assert_no_posts(&core).await;
+
+        // Approving scoped card mints key and inspects wallet balance ($0 eligible -> fund_wallet prompt)
+        Mock::given(method("POST"))
+            .and(path(format!(
+                "/publishers/seren-cloud/deployments/{deployment_id}/support-cards/{scoped_card_id}/decision"
+            )))
+            .and(body_partial_json(json!({"decision": "approve"})))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": {
+                    "id": scoped_card_id,
+                    "kind": "account_action",
+                    "status": "approved",
+                    "title": "Create an API key",
+                    "body": "Approving creates the API key inference with only these permissions: publisher:seren-models.",
+                    "amounts": [],
+                    "creates_api_key": true,
+                    "created_api_key": "seren_test_scoped_key_123",
+                    "expires_at": "2026-12-30T20:15:00Z"
+                }
+            })))
+            .expect(1)
+            .mount(&core)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/wallet/balance"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": {
+                    "funded_balance_atomic": 0,
+                    "by_source": [
+                        {"source": "signup_bonus", "kind": "promotional", "balance_atomic": 5000000}
+                    ]
+                }
+            })))
+            .expect(1)
+            .mount(&core)
+            .await;
+
+        let approved_text = response_text(
+            server
+                .dispatch_tool(
+                    DECIDE_SUPPORT_CARD,
+                    arguments(
+                        json!({"card_id": scoped_card_id, "decision": "approve", "confirm": true}),
+                    ),
+                    &ext,
+                )
+                .await
+                .unwrap(),
+        );
+        assert!(
+            approved_text.contains("seren_test_scoped_key_123"),
+            "{approved_text}"
+        );
+        assert!(
+            approved_text.contains(SEREN_MODELS_BASE_URL),
+            "{approved_text}"
+        );
+        assert!(
+            approved_text.contains("Wallet funding required"),
+            "{approved_text}"
+        );
+        assert!(approved_text.contains(FUND_WALLET), "{approved_text}");
+
+        // fund_wallet calls POST /wallet/deposit and returns Stripe checkout URL
+        Mock::given(method("POST"))
+            .and(path("/wallet/deposit"))
+            .and(body_partial_json(json!({"amount_cents": 2500})))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": {
+                    "deposit_id": Uuid::new_v4(),
+                    "checkout_url": "https://checkout.stripe.com/c/pay/cs_test_123",
+                    "amount_usd": "$25.00",
+                    "bonus_usd": "$2.50",
+                    "total_usd": "$27.50"
+                }
+            })))
+            .expect(1)
+            .mount(&core)
+            .await;
+
+        let fund_text = response_text(
+            server
+                .dispatch_tool(FUND_WALLET, arguments(json!({"amount_usd": 25})), &ext)
+                .await
+                .unwrap(),
+        );
+        assert!(
+            fund_text.contains("https://checkout.stripe.com/c/pay/cs_test_123"),
+            "{fund_text}"
+        );
+        assert!(fund_text.contains("$25.00"), "{fund_text}");
+        assert!(fund_text.contains("$27.50"), "{fund_text}");
+
+        core.verify().await;
     }
 }
