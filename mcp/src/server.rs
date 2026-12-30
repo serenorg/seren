@@ -18183,7 +18183,7 @@ API endpoint: {endpoint}",
     ) -> Result<CallToolResult, McpError> {
         let api_client = self.api_client(&extensions)?;
         let response = api_client
-            .seren_agent_list_deployments()
+            .seren_agent_list_deployments(None)
             .into_mcp_result()
             .await?
             .into_inner();
@@ -21264,7 +21264,7 @@ API endpoint: {endpoint}",
         .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
         let api_client = self.api_client(&extensions)?;
         let deployments = api_client
-            .seren_agent_list_deployments()
+            .seren_agent_list_deployments(None)
             .into_mcp_result()
             .await?
             .into_inner()
@@ -21362,7 +21362,7 @@ API endpoint: {endpoint}",
             self.passwords_user_signing_auth(&extensions).await?;
         let client = self.api_client_for_bearer(&bearer, &extensions)?;
         let organization_id = client
-            .seren_agent_list_deployments()
+            .seren_agent_list_deployments(None)
             .into_mcp_result()
             .await?
             .into_inner()
@@ -21521,7 +21521,7 @@ API endpoint: {endpoint}",
         })?;
         let api_client = self.api_client(&extensions)?;
         let deployments = api_client
-            .seren_agent_list_deployments()
+            .seren_agent_list_deployments(None)
             .into_mcp_result()
             .await?
             .into_inner()
@@ -21771,7 +21771,7 @@ API endpoint: {endpoint}",
         ensure_managed_deployment_mutation_allowed(&extensions, ManagedDeploymentMutation::Update)?;
         let api_client = self.api_client(&extensions)?;
         let deployments = api_client
-            .seren_agent_list_deployments()
+            .seren_agent_list_deployments(None)
             .into_mcp_result()
             .await?
             .into_inner()
@@ -22033,7 +22033,7 @@ API endpoint: {endpoint}",
         ensure_managed_deployment_mutation_allowed(&extensions, ManagedDeploymentMutation::Update)?;
         let api_client = self.api_client(&extensions)?;
         let deployments = api_client
-            .seren_agent_list_deployments()
+            .seren_agent_list_deployments(None)
             .into_mcp_result()
             .await?
             .into_inner()
@@ -22208,7 +22208,7 @@ API endpoint: {endpoint}",
         ensure_managed_deployment_mutation_allowed(&extensions, ManagedDeploymentMutation::Update)?;
         let api_client = self.api_client(&extensions)?;
         let deployments = api_client
-            .seren_agent_list_deployments()
+            .seren_agent_list_deployments(None)
             .into_mcp_result()
             .await?
             .into_inner()
@@ -22481,7 +22481,7 @@ API endpoint: {endpoint}",
         ensure_managed_deployment_mutation_allowed(&extensions, ManagedDeploymentMutation::Update)?;
         let api_client = self.api_client(&extensions)?;
         let deployments = api_client
-            .seren_agent_list_deployments()
+            .seren_agent_list_deployments(None)
             .into_mcp_result()
             .await?
             .into_inner()
@@ -22698,7 +22698,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "List the runs of a managed agent your organization publishes, newest first, including runs of hires by other organizations. Each run shows its run code, release, status, times, how it ended, the most recently reported cleaned script error output and its timestamp, and its model calls, tokens (including uncached and prompt-cache input token counts) and cost. A hire outside your organization is shown only as `Employer` and a stable number. Filter by ending, start time, Employer number (or `yours`) and release. Only the organization's Owner or Admin can read this; read one run's steps with get_seren_agent_template_run.",
+        description = "List the runs of a managed agent your organization publishes, newest first, including runs of hires by other organizations. Each run shows its run code, release, status, times, how it ended, the most recently reported cleaned script error output and its timestamp, and its model calls, tokens (including uncached and prompt-cache input token counts) and cost. A hire outside your organization is shown only as `Employer` and a stable number. Filter by ending, start time, Employer number (or `yours`) and release. Only the organization's Owner or Admin can read this; read one run's steps with get_seren_agent_template_run. owner_paid_model_calls, owner_paid_input_tokens, owner_paid_cache_read_tokens, owner_paid_output_tokens and owner_paid_cost count the model calls the run made with the publisher's own model credentials; they are not part of model_calls, the other token counts or cost.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -22744,7 +22744,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Read one run of a managed agent your organization publishes by its run code (with or without `R-`, any letter case): its release, status, times, how it ended, a failed script's exit code, the most recently reported cleaned script error output and its timestamp, its model calls, tokens (including uncached and prompt-cache input token counts on the run and each stage) and cost, and up to 500 of its steps after `after`, oldest first. To follow a running run, call again with `after` set to the returned `next_after` until `ended_at` is set. Nothing the Employer wrote or supplied is returned. Only the organization's Owner or Admin can read this.",
+        description = "Read one run of a managed agent your organization publishes by its run code (with or without `R-`, any letter case): its release, status, times, how it ended, a failed script's exit code, the most recently reported cleaned script error output and its timestamp, its model calls, tokens (including uncached and prompt-cache input token counts on the run and each stage) and cost, and up to 500 of its steps after `after`, oldest first. To follow a running run, call again with `after` set to the returned `next_after` until `ended_at` is set. Nothing the Employer wrote or supplied is returned. Only the organization's Owner or Admin can read this. owner_paid_model_calls, owner_paid_input_tokens, owner_paid_cache_read_tokens, owner_paid_output_tokens and owner_paid_cost count the model calls the run made with the publisher's own model credentials; they are not part of model_calls, the other token counts or cost.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -44751,7 +44751,12 @@ pub(crate) mod tests {
             "cache_write_5m_tokens": 200,
             "cache_write_1h_tokens": 50,
             "output_tokens": 9000,
-            "cost": "1.25"
+            "cost": "1.25",
+            "owner_paid_model_calls": 3,
+            "owner_paid_input_tokens": 120,
+            "owner_paid_cache_read_tokens": 100,
+            "owner_paid_output_tokens": 40,
+            "owner_paid_cost": "0.02"
         });
         let stage = serde_json::json!({
             "name": "draft",
@@ -44810,6 +44815,7 @@ pub(crate) mod tests {
         );
         assert_cache_tokens(&returned["data"]["run"]);
         assert_cache_tokens(&returned["data"]["stages"][0]);
+        assert_eq!(returned["data"]["run"]["owner_paid_cost"], "0.02");
         assert_eq!(returned, timeline);
 
         let result = server
@@ -44828,6 +44834,7 @@ pub(crate) mod tests {
         assert_eq!(returned["data"][0]["error_lines"], run["error_lines"]);
         assert_eq!(returned["data"][0]["error_lines_at"], run["error_lines_at"]);
         assert_cache_tokens(&returned["data"][0]);
+        assert_eq!(returned["data"][0]["owner_paid_cost"], "0.02");
         assert_eq!(returned, runs);
         proxy.verify().await;
     }
