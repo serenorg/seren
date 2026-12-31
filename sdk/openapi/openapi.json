@@ -15888,27 +15888,21 @@
           },
           {
             "name": "limit",
-            "in": "path",
+            "in": "query",
             "description": "Bundles to return, 1 to 200. Defaults to 50.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
+              "type": "integer",
               "format": "int64"
             }
           },
           {
             "name": "offset",
-            "in": "path",
+            "in": "query",
             "description": "Bundles to skip. Defaults to 0.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
+              "type": "integer",
               "format": "int64"
             }
           }
