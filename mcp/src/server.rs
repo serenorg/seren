@@ -3644,6 +3644,31 @@ pub struct ApproveSerenAgentReleaseSourceParams {
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct ApproveSerenAgentManagedAgentReleaseSourceParams {
+    /// Organization that publishes the Employees.
+    pub organization_id: Uuid,
+    /// Human-readable label for this release source, 1 to 100 characters.
+    pub label: String,
+    /// Slug of a managed agent this organization has released. Its hires act as the source.
+    pub managed_agent: String,
+    /// 1 to 100 managed agent template slugs.
+    pub templates: Vec<String>,
+    /// Managed agent template slugs on `templates` whose first release publishes without a hold.
+    #[serde(default)]
+    pub first_release_approved_templates: Vec<String>,
+    /// Slugs on `templates` this source may manage.
+    #[serde(default)]
+    pub profile_approved_templates: Vec<String>,
+    /// 1 to 1000. Requires `access_reference_template`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_templates_per_day: Option<i32>,
+    /// A slug on `templates` that this organization has already released. Required with `new_templates_per_day`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access_reference_template: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateSerenAgentReleaseSourceParams {
     /// Organization that owns the release source.
     pub organization_id: Uuid,
@@ -19413,7 +19438,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Change only supplied Employee catalog profile fields. Omission preserves a field, null resets nullable settings, and an empty list clears that list. specialty is a shared specialty group of 1-60 single-line characters. standing_reminder is publisher-supplied plain text of 1-300 Unicode characters without controls or line separators; omit it to keep it or send null to clear it. Requires a nonempty request and a built-in Owner with an unrestricted credential of the publishing organization. Set display_name (1-255 characters, never null) to rename the Employee without changing its template slug. Set page_slug separately to change the public page address. A rename costs $1.00 in SerenBucks from the caller's own wallet, which bonus SerenBucks can pay, and an unchanged name is free. The old name is retired: no Owner can choose it again for any Employee. Confirm the new name and the charge with your user before renaming. Seren refuses a retired name with managed_agent_template_name_retired and a wallet that can't cover the rename with InsufficientPaymentBalance; report those refusals as they are. A successful rename returns rename with the previous name and the charge. Use upload_seren_agent_template_avatar to upload or replace the picture and delete_seren_agent_template_avatar to remove it.",
+        description = "Change only supplied Employee catalog profile fields. Omission preserves a field, null resets nullable settings, and an empty list clears that list. specialty is a shared specialty group of 1-60 single-line characters. standing_reminder is publisher-supplied plain text of 1-300 Unicode characters without controls or line separators; omit it to keep it or send null to clear it. Requires a nonempty request and a built-in Owner with an unrestricted credential of the publishing organization. Set display_name (1-255 characters, never null) to rename the Employee without changing its template slug. Set page_slug separately to change the public page address. A rename costs $1.00 in SerenBucks from the caller's own wallet, which bonus SerenBucks can pay, and an unchanged name is free. The old name is retired: no Owner can choose it again for any Employee. Confirm the new name and the charge with your user before renaming. Seren refuses a retired name with managed_agent_template_name_retired, a name another Employee holds with managed_agent_template_name_in_use and a wallet that can't cover the rename with InsufficientPaymentBalance; report those refusals as they are. A successful rename returns rename with the previous name and the charge. Use upload_seren_agent_template_avatar to upload or replace the picture and delete_seren_agent_template_avatar to remove it.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -20763,7 +20788,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "List approved release sources for an organization, including each source's kind, repository and branch or key prefix, allowed Employee template slugs, approver, last use, expiry and revocation status. Requires a built-in Owner or Admin of the organization using a signed-in user session or unrestricted user API key.",
+        description = "List approved release sources for an organization, including each source's kind, repository and branch or key prefix, allowed Employee template slugs, approver, last use, expiry and revocation status. Requires a built-in Owner or Admin of the organization using a signed-in user session or unrestricted user API key. Each source also shows managed_agent, profile_approved_templates, new_templates_per_day, access_reference_template and source_added_template_count.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -20822,7 +20847,41 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Update an approved release source's label, branch, environment or allowed Employee template slugs. Omitted fields keep their current values; pass environment: null to remove an environment requirement. Requires a signed-in user session of a built-in Owner or Admin; API keys cannot manage release sources.",
+        description = "Approve one of an organization's managed agents as a release source, so that its hires may release the named templates, after explicit Owner confirmation. Requires a signed-in user session of a built-in Owner; API keys are refused. Optional settings: first_release_approved_templates, profile_approved_templates, new_templates_per_day with access_reference_template. Get the Owner's explicit yes before setting any of them: they let the managed agent publish, change or create Employees without a person.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn approve_seren_agent_managed_agent_release_source(
+        &self,
+        Parameters(params): Parameters<ApproveSerenAgentManagedAgentReleaseSourceParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_writes_allowed(&extensions)?;
+        ensure_release_source_management_user_session(&extensions)?;
+        let api_client = self.api_client(&extensions)?;
+        let request = seren::CreateManagedAgentReleaseSourceRequest::ManagedAgent {
+            proposes_only_templates: vec![],
+            label: params.label,
+            managed_agent: params.managed_agent,
+            templates: params.templates,
+            first_release_approved_templates: params.first_release_approved_templates,
+            profile_approved_templates: params.profile_approved_templates,
+            new_templates_per_day: params.new_templates_per_day,
+            access_reference_template: params.access_reference_template,
+        };
+        let response = api_client
+            .create_managed_agent_release_source(&params.organization_id, &request)
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "Update an approved release source's label, branch, environment or allowed Employee template slugs. Omitted fields keep their current values; pass environment: null to remove an environment requirement. Requires a signed-in user session of a built-in Owner or Admin; API keys cannot manage release sources. The request fields profile_approved_templates, new_templates_per_day and access_reference_template apply to managed agent sources only; new_templates_per_day: null removes the allowance and the reference, and access_reference_template: null clears the reference.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -31618,6 +31677,106 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn managed_agent_release_source_approval_sends_exactly_what_was_given() {
+        use wiremock::matchers::{body_json, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let upstream = MockServer::start().await;
+        let organization_id = Uuid::new_v4();
+        let source_id = Uuid::new_v4();
+        let approver_id = Uuid::new_v4();
+        let timestamp = "2026-11-25T09:00:00Z";
+        let managed_agent_source = serde_json::json!({
+            "id": source_id,
+            "organization_id": organization_id,
+            "kind": "managed_agent",
+            "label": "Catalog builder",
+            "approved_by_user_id": approver_id,
+            "managed_agent": "builder",
+            "files_withheld_templates": [],
+            "proposes_only_templates": [],
+            "first_release_approved_templates": [],
+            "profile_approved_templates": [],
+            "new_templates_per_day": 25,
+            "access_reference_template": "analyst",
+            "source_added_template_count": 0,
+            "templates": ["analyst"],
+            "created_at": timestamp,
+            "updated_at": timestamp
+        });
+
+        Mock::given(method("POST"))
+            .and(path(format!(
+                "/organizations/{organization_id}/release-sources"
+            )))
+            .and(body_json(serde_json::json!({
+                "kind": "managed_agent",
+                "label": "Catalog builder",
+                "managed_agent": "builder",
+                "templates": ["analyst"],
+                "new_templates_per_day": 25,
+                "access_reference_template": "analyst"
+            })))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"data": managed_agent_source})),
+            )
+            .expect(1)
+            .mount(&upstream)
+            .await;
+
+        let server = SerenMcpServer::new("owner-key", &upstream.uri()).unwrap();
+        let user_session = || {
+            extensions_with_auth_context(crate::SerenRequestAuthContext {
+                user_id: approver_id,
+                email: None,
+                credential: crate::SerenRequestCredential::UserSession,
+            })
+        };
+        let user_api_key = || {
+            extensions_with_auth_context(crate::SerenRequestAuthContext {
+                user_id: approver_id,
+                email: None,
+                credential: crate::SerenRequestCredential::UserApiKey {
+                    api_key_id: Some(Uuid::new_v4()),
+                    api_key_scopes: None,
+                },
+            })
+        };
+        let params = || ApproveSerenAgentManagedAgentReleaseSourceParams {
+            organization_id,
+            label: "Catalog builder".into(),
+            managed_agent: "builder".into(),
+            templates: vec!["analyst".into()],
+            first_release_approved_templates: vec![],
+            profile_approved_templates: vec![],
+            new_templates_per_day: Some(25),
+            access_reference_template: Some("analyst".into()),
+        };
+
+        let approved = template_catalog_result_json(
+            server
+                .approve_seren_agent_managed_agent_release_source(
+                    Parameters(params()),
+                    user_session(),
+                )
+                .await
+                .unwrap(),
+        );
+        assert_eq!(approved["data"], managed_agent_source);
+
+        let key_error = server
+            .approve_seren_agent_managed_agent_release_source(Parameters(params()), user_api_key())
+            .await
+            .expect_err("API-key credential must be refused for approving a release source");
+        assert!(
+            key_error.message.contains("signed-in user session"),
+            "{key_error:?}"
+        );
+        upstream.verify().await;
+    }
+
+    #[tokio::test]
     async fn held_release_approval_sends_the_fingerprint_the_owner_saw() {
         use wiremock::matchers::{body_json, method, path, query_param};
         use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -33256,6 +33415,7 @@ pub(crate) mod tests {
             ("transfer_seren_agent_template", false),
             ("list_seren_agent_release_sources", true),
             ("approve_seren_agent_release_source", false),
+            ("approve_seren_agent_managed_agent_release_source", false),
             ("update_seren_agent_release_source", false),
             ("revoke_seren_agent_release_source", false),
             ("list_seren_agent_held_releases", true),
@@ -33299,6 +33459,7 @@ pub(crate) mod tests {
             ("transfer_seren_agent_template", true),
             ("list_seren_agent_release_sources", false),
             ("approve_seren_agent_release_source", false),
+            ("approve_seren_agent_managed_agent_release_source", false),
             ("update_seren_agent_release_source", false),
             ("revoke_seren_agent_release_source", true),
             ("list_seren_agent_held_releases", false),
@@ -35088,6 +35249,10 @@ pub(crate) mod tests {
                 "InsufficientPaymentBalance",
                 "Your SerenBucks can't cover the $1.00 rename",
             ),
+            (
+                "managed_agent_template_name_in_use",
+                "Another Employee has that name. Choose another name.",
+            ),
         ] {
             let proxy = MockServer::start().await;
             Mock::given(method("PUT"))
@@ -35280,6 +35445,7 @@ pub(crate) mod tests {
             "retired",
             "Confirm the new name and the charge with your user",
             "managed_agent_template_name_retired",
+            "managed_agent_template_name_in_use",
             "InsufficientPaymentBalance",
         ] {
             assert!(description.contains(text), "{text}");
