@@ -450,6 +450,7 @@ fn refreshed_handwritten_requests_keep_optional_fields_and_null_resets() {
         "files_withheld_templates",
         "first_release_approved_templates",
         "proposes_only_templates",
+        "profile_approved_templates",
     ] {
         for value in [json!([]), json!(["analyst"])] {
             let wire = json!({field: value});
