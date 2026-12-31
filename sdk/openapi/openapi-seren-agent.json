@@ -10894,6 +10894,112 @@
         ]
       }
     },
+    "/deployments/{id}/sales/{number}/outcome": {
+      "post": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Record the outside seller's answer on a sent sale of a managed agent hire during a running task: `confirmed` with a lead time, `declined` with a reason, or `delivered` with a date, and optionally an order value with `confirmed` or `delivered`. Every report is kept; the sale shows the newest. An order value is information only and never divides a payment. Repeating the same `Idempotency-Key` returns the sale without recording another report.",
+        "operationId": "seren_agent_set_managed_agent_sale_outcome",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "description": "Sale number, with or without the S- prefix",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Replay key for this report, 1 to 255 visible ASCII characters",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSaleOutcomeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The sale with its newest outcome. Do not cache this response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ManagedAgentSale"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The outcome's fields are missing, out of range or not accepted with it (`managed_agent_sale_outcome_invalid`), invalid request body, or missing or invalid `Idempotency-Key`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credential is not permitted (`managed_agent_runtime_key_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Deployment not found or no sale with that number exists for this hire (`managed_agent_sale_not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The sale's email has not gone out (`managed_agent_sale_not_sent`), no matching running task (`managed_agent_sale_run_required`), or operator stop or egress fence is active",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/deployments/{id}/sales/{number}/replies": {
       "get": {
         "tags": [
@@ -25297,9 +25403,28 @@
             "required": [
               "number",
               "reserved_at",
-              "item_count"
+              "item_count",
+              "outcome"
             ],
             "properties": {
+              "decline_reason": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SaleDeclineReason",
+                    "description": "Set only while the outcome is `declined`."
+                  }
+                ]
+              },
+              "delivered_on": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "`YYYY-MM-DD`, set only while the outcome is `delivered`."
+              },
               "email_status": {
                 "oneOf": [
                   {
@@ -25322,8 +25447,39 @@
                 "type": "integer",
                 "format": "int32"
               },
+              "lead_time_days": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "Days to deliver, set by `confirmed` and kept by `delivered`."
+              },
               "number": {
                 "type": "string"
+              },
+              "order_value": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SaleOrderValue",
+                    "description": "The latest reported order value. Information only; it never divides a payment."
+                  }
+                ]
+              },
+              "outcome": {
+                "$ref": "#/components/schemas/SaleOutcome",
+                "description": "The outside seller's latest reported answer; `open` until one is recorded."
+              },
+              "outcome_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "When the latest outcome was recorded; null while `open`."
               },
               "reserved_at": {
                 "type": "string",
@@ -31053,9 +31209,28 @@
               "required": [
                 "number",
                 "reserved_at",
-                "item_count"
+                "item_count",
+                "outcome"
               ],
               "properties": {
+                "decline_reason": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SaleDeclineReason",
+                      "description": "Set only while the outcome is `declined`."
+                    }
+                  ]
+                },
+                "delivered_on": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "`YYYY-MM-DD`, set only while the outcome is `delivered`."
+                },
                 "email_status": {
                   "oneOf": [
                     {
@@ -31078,8 +31253,39 @@
                   "type": "integer",
                   "format": "int32"
                 },
+                "lead_time_days": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32",
+                  "description": "Days to deliver, set by `confirmed` and kept by `delivered`."
+                },
                 "number": {
                   "type": "string"
+                },
+                "order_value": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SaleOrderValue",
+                      "description": "The latest reported order value. Information only; it never divides a payment."
+                    }
+                  ]
+                },
+                "outcome": {
+                  "$ref": "#/components/schemas/SaleOutcome",
+                  "description": "The outside seller's latest reported answer; `open` until one is recorded."
+                },
+                "outcome_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "When the latest outcome was recorded; null while `open`."
                 },
                 "reserved_at": {
                   "type": "string",
@@ -39520,9 +39726,28 @@
         "required": [
           "number",
           "reserved_at",
-          "item_count"
+          "item_count",
+          "outcome"
         ],
         "properties": {
+          "decline_reason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SaleDeclineReason",
+                "description": "Set only while the outcome is `declined`."
+              }
+            ]
+          },
+          "delivered_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`YYYY-MM-DD`, set only while the outcome is `delivered`."
+          },
           "email_status": {
             "oneOf": [
               {
@@ -39545,8 +39770,39 @@
             "type": "integer",
             "format": "int32"
           },
+          "lead_time_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Days to deliver, set by `confirmed` and kept by `delivered`."
+          },
           "number": {
             "type": "string"
+          },
+          "order_value": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SaleOrderValue",
+                "description": "The latest reported order value. Information only; it never divides a payment."
+              }
+            ]
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/SaleOutcome",
+            "description": "The outside seller's latest reported answer; `open` until one is recorded."
+          },
+          "outcome_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the latest outcome was recorded; null while `open`."
           },
           "reserved_at": {
             "type": "string",
@@ -48942,6 +49198,20 @@
           "canceled"
         ]
       },
+      "SaleDeclineReason": {
+        "type": "string",
+        "description": "Why the outside seller declined a sale. A closed list; changing it needs a migration.",
+        "enum": [
+          "at_capacity",
+          "cannot_make",
+          "out_of_stock",
+          "discontinued",
+          "minimum_not_met",
+          "will_not_supply",
+          "no_reply",
+          "other"
+        ]
+      },
       "SaleEmailStatus": {
         "type": "string",
         "description": "Delivery status of the outbound email bound to a sale record.",
@@ -48954,6 +49224,36 @@
           "bounced",
           "complained",
           "failed"
+        ]
+      },
+      "SaleOrderValue": {
+        "type": "object",
+        "description": "An order value in minor units. Information only; it never divides a payment.",
+        "required": [
+          "amount_minor",
+          "currency"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Whole minor units of `currency`, 0 or more."
+          },
+          "currency": {
+            "type": "string",
+            "description": "Upper-case ISO 4217 code, for example \"USD\"."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SaleOutcome": {
+        "type": "string",
+        "description": "The outside seller's latest answer on a sale, as reported by a task of the hire.",
+        "enum": [
+          "open",
+          "confirmed",
+          "declined",
+          "delivered"
         ]
       },
       "ScriptErrorOutputSource": {
@@ -49748,6 +50048,60 @@
           },
           "slug": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetSaleOutcomeRequest": {
+        "type": "object",
+        "required": [
+          "execution_id",
+          "outcome"
+        ],
+        "properties": {
+          "decline_reason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SaleDeclineReason",
+                "description": "Required with `declined`; not accepted otherwise."
+              }
+            ]
+          },
+          "delivered_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required with `delivered`, `YYYY-MM-DD`, no later than tomorrow (UTC); not accepted otherwise."
+          },
+          "execution_id": {
+            "type": "string"
+          },
+          "lead_time_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Required with `confirmed`, 0 to 3650; not accepted otherwise."
+          },
+          "order_value": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SaleOrderValue",
+                "description": "Optional with `confirmed` or `delivered`; not accepted with `declined`."
+              }
+            ]
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/SaleOutcome",
+            "description": "`confirmed`, `declined` or `delivered`."
           }
         },
         "additionalProperties": false

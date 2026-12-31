@@ -10947,6 +10947,106 @@
         ]
       }
     },
+    "/organizations/{organization_id}/managed-agent-sales": {
+      "get": {
+        "tags": [
+          "managed-agent-templates"
+        ],
+        "summary": "List the sent sales of every managed agent the organization publishes, newest first.",
+        "description": "Each sale names its managed agent, when its order email went out, the email's delivery\nstatus and the outside seller's latest answer as closed values. It never names the hirer,\nthe recipient, the subject or any text.",
+        "operationId": "list_organization_managed_agent_sales",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "description": "Organization that publishes the managed agents",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "changed_since",
+            "in": "query",
+            "description": "Only sales sent, or whose answer changed, at or after this time (RFC 3339).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "template_slug",
+            "in": "query",
+            "description": "Only sales of this managed agent.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Sales to return, from 1 to 100. Defaults to 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Sales to skip, newest first. Defaults to 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of sent sales, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_OrganizationManagedAgentSales"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid pagination or filter query parameter (`managed_agent_sales_query_invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "The caller is not a built-in Owner or Admin of the organization using a session or an unrestricted user API key of that organization (`managed_agent_sales_reader_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/organizations/{organization_id}/managed-agent-secrets/setups": {
       "post": {
         "tags": [
@@ -12785,6 +12885,61 @@
             }
           }
         }
+      }
+    },
+    "/organizations/{organization_id}/publishers/usage": {
+      "get": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "GET /organizations/:org_id/publishers/usage\nList publisher slugs referenced by the organization's uploaded templates.",
+        "operationId": "list_org_publisher_usage",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "description": "Organization ID or 'default' for authenticated user's default organization",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Publisher usage retrieved successfully",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "no-store"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_Vec_OrgPublisherUsage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Only a built-in Owner or Admin using a direct session or unrestricted user API key can read publisher usage"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
       }
     },
     "/organizations/{organization_id}/publishers/{publisher_id}": {
@@ -39429,6 +39584,55 @@
           }
         }
       },
+      "DataResponse_OrganizationManagedAgentSales": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "sales",
+              "total",
+              "limit",
+              "offset"
+            ],
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "offset": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "sales": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OrganizationManagedAgentSale"
+                }
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
       "DataResponse_OrganizationManagedAgentTemplate": {
         "type": "object",
         "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
@@ -46601,6 +46805,48 @@
                     "string",
                     "null"
                   ]
+                }
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "DataResponse_Vec_OrgPublisherUsage": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "Publisher usage across an organization's uploaded templates.",
+              "required": [
+                "publisher_slug",
+                "templates"
+              ],
+              "properties": {
+                "publisher_slug": {
+                  "type": "string"
+                },
+                "templates": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OrgPublisherUsageTemplate"
+                  }
                 }
               }
             }
@@ -59688,6 +59934,41 @@
         ],
         "description": "Organization-owned publisher details with each catalog operation's review state."
       },
+      "OrgPublisherUsage": {
+        "type": "object",
+        "description": "Publisher usage across an organization's uploaded templates.",
+        "required": [
+          "publisher_slug",
+          "templates"
+        ],
+        "properties": {
+          "publisher_slug": {
+            "type": "string"
+          },
+          "templates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrgPublisherUsageTemplate"
+            }
+          }
+        }
+      },
+      "OrgPublisherUsageTemplate": {
+        "type": "object",
+        "description": "A template that references a publisher.",
+        "required": [
+          "slug",
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        }
+      },
       "Organization": {
         "type": "object",
         "required": [
@@ -60412,6 +60693,128 @@
           },
           "role": {
             "type": "string"
+          }
+        }
+      },
+      "OrganizationManagedAgentSale": {
+        "type": "object",
+        "required": [
+          "number",
+          "template_slug",
+          "display_name",
+          "employer",
+          "sent_at",
+          "outcome",
+          "item_count",
+          "hirer_share_basis_points"
+        ],
+        "properties": {
+          "decline_reason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SaleDeclineReason"
+              }
+            ]
+          },
+          "delivered_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "email_status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SaleEmailStatus"
+              }
+            ]
+          },
+          "employer": {
+            "type": "string",
+            "description": "\"Your organization\", or \"Employer\" and the hire's number for this managed agent. Never a name."
+          },
+          "hirer_share_basis_points": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "item_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lead_time_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "number": {
+            "type": "string"
+          },
+          "order_value": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SaleOrderValueView"
+              }
+            ]
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/SaleOutcome"
+          },
+          "outcome_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "sent_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "template_slug": {
+            "type": "string"
+          }
+        }
+      },
+      "OrganizationManagedAgentSales": {
+        "type": "object",
+        "required": [
+          "sales",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sales": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationManagedAgentSale"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -67851,6 +68254,34 @@
           "canceled"
         ]
       },
+      "SaleDeclineReason": {
+        "type": "string",
+        "description": "Why the outside seller declined a sale. A closed list; changing it needs a migration.",
+        "enum": [
+          "at_capacity",
+          "cannot_make",
+          "out_of_stock",
+          "discontinued",
+          "minimum_not_met",
+          "will_not_supply",
+          "no_reply",
+          "other"
+        ]
+      },
+      "SaleEmailStatus": {
+        "type": "string",
+        "description": "Delivery status of the outbound email bound to a sale record.",
+        "enum": [
+          "pending",
+          "recorded",
+          "suppressed",
+          "sent",
+          "delivered",
+          "bounced",
+          "complained",
+          "failed"
+        ]
+      },
       "SaleInvoice": {
         "type": "object",
         "required": [
@@ -67928,6 +68359,32 @@
             "$ref": "#/components/schemas/SaleCollectionOutcome"
           }
         }
+      },
+      "SaleOrderValueView": {
+        "type": "object",
+        "required": [
+          "amount_minor",
+          "currency"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "currency": {
+            "type": "string"
+          }
+        }
+      },
+      "SaleOutcome": {
+        "type": "string",
+        "description": "The outside seller's latest answer on a sale, as reported by a task of the hire.",
+        "enum": [
+          "open",
+          "confirmed",
+          "declined",
+          "delivered"
+        ]
       },
       "ScriptErrorOutputSource": {
         "type": "string",
