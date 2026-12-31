@@ -297,6 +297,7 @@ Use `create_seren_agent_template_deployment` to create a managed agent deploymen
 | Work and owner ratings | `list_seren_agent_work_items`, `create_seren_agent_work_feedback` |
 | Review skill changes | `list_seren_agent_skill_proposals`, `approve_seren_agent_skill_proposal`, `reject_seren_agent_skill_proposal`, `undo_seren_agent_skill_proposal` |
 | Review publisher access requests | `list_seren_agent_publisher_access_requests`, `decide_seren_agent_publisher_access_request` |
+| Read and decide the Employer agreement on a hire (confirm with your user first) | `get_seren_agent_employer_agreement`, `decide_seren_agent_employer_agreement` |
 | Publisher grants | `list_seren_agent_publisher_grants`, `add_seren_agent_publisher_grant`, `revoke_seren_agent_publisher_grant` |
 | Standing approvals | `list_seren_agent_publisher_allowances`, `revoke_seren_agent_publisher_allowance` |
 | Browser sign-in | `get_active_seren_agent_browser_handoff`, `create_seren_agent_browser_handoff_ticket` |
@@ -325,6 +326,7 @@ Use `create_seren_agent_template_deployment` to create a managed agent deploymen
 | Manage approved CI release sources | `list_seren_agent_release_sources`, `approve_seren_agent_release_source`, `approve_seren_agent_managed_agent_release_source`, `update_seren_agent_release_source`, `revoke_seren_agent_release_source` |
 | Review and decide held Employee releases | `list_seren_agent_held_releases`, `approve_seren_agent_held_release`, `refuse_seren_agent_held_release` |
 | Inspect or set template service fees | `get_seren_agent_template_run_fee`, `set_seren_agent_template_run_fee`, `list_seren_agent_template_run_fee_changes` |
+| Read, set or remove a template's Employer agreement offer; read its changes and acceptances (confirm a change first) | `get_seren_agent_template_employer_agreement`, `set_seren_agent_template_employer_agreement`, `remove_seren_agent_template_employer_agreement`, `list_seren_agent_template_employer_agreement_changes`, `list_seren_agent_template_employer_agreement_acceptances` |
 | Manage your published add-ons: list them with price, buyers and earnings, reword a listing, set a price, upload a picture, read price history, publish a release | `list_seren_agent_addons`, `update_seren_agent_addon_listing`, `set_seren_agent_addon_price`, `upload_seren_agent_addon_thumbnail`, `list_seren_agent_addon_price_changes`, `publish_seren_agent_addon_release` |
 | Show or hide public add-ons on an Employee you own | `list_seren_agent_template_addons`, `set_seren_agent_template_addon_visibility` |
 | Plan Employee events: list, read with delivery counts, create, change, delete a draft, preview the announcement and its recipient count, publish, cancel | `list_seren_agent_events`, `get_seren_agent_event`, `create_seren_agent_event`, `update_seren_agent_event`, `delete_seren_agent_event`, `preview_seren_agent_event`, `publish_seren_agent_event`, `cancel_seren_agent_event` |
