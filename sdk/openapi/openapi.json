@@ -9606,6 +9606,91 @@
         ]
       }
     },
+    "/organizations/{organization_id}/earnings/sale-record-payments": {
+      "get": {
+        "tags": [
+          "managed-agent-templates"
+        ],
+        "summary": "List bank transfer payments matched to sale records that pay the organization, newest arrival\nfirst.",
+        "description": "Each row carries one role (`hirer` or `owner`) and only the organization's own share and\ntake-back amount. An organization that is both the hirer and the Owner of a sale receives two\nrows. Owner rows do not identify the hire or the hirer. When `deployment_id` is given, only\n`hirer` rows for that deployment are returned.",
+        "operationId": "list_managed_agent_earnings_sale_record_payments",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "description": "Organization that earned a share as hirer or Owner",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Payments to return, from 1 to 100. Defaults to 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Payments to skip, newest arrival first. Defaults to 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "deployment_id",
+            "in": "query",
+            "description": "Narrow to payments earned as the hirer of this deployment.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of sale record payments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ManagedAgentEarningsSaleRecordPayments"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`limit` or `offset` is out of range"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "The caller is not a built-in Owner or Admin of the organization using a session or an unrestricted user API key of that organization (`managed_agent_earnings_reader_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/organizations/{organization_id}/earnings/wallet": {
       "put": {
         "tags": [
@@ -35008,6 +35093,55 @@
           }
         }
       },
+      "DataResponse_ManagedAgentEarningsSaleRecordPayments": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "payments",
+              "total",
+              "limit",
+              "offset"
+            ],
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "offset": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "payments": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ManagedAgentEarningsSaleRecordPayment"
+                }
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
       "DataResponse_ManagedAgentEmployerAgreementOfferView": {
         "type": "object",
         "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
@@ -53167,6 +53301,125 @@
             "type": "string"
           }
         }
+      },
+      "ManagedAgentEarningsSaleRecordPayment": {
+        "type": "object",
+        "description": "One organization role's share of a bank transfer payment matched to a sale record.\n\nCarries only the reading organization's own share and take-back amount. An `owner` row does\nnot identify the hire or the hirer.",
+        "required": [
+          "sale_number",
+          "sale_record_id",
+          "template_id",
+          "template_slug",
+          "display_name",
+          "role",
+          "share_atomic",
+          "taken_back_atomic",
+          "arrived_at",
+          "collectable_at",
+          "state"
+        ],
+        "properties": {
+          "arrived_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "collectable_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the share can first be paid out or taken as credit."
+          },
+          "deployment_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Hire that made the sale; unset when `role` is `owner`."
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ManagedAgentEarningsSaleRecordRole"
+          },
+          "sale_number": {
+            "type": "string",
+            "description": "Sale record number, `S-` and eight characters."
+          },
+          "sale_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "share_atomic": {
+            "type": "string",
+            "description": "The organization's share of the payment, in millionths of a dollar.",
+            "example": "420000000",
+            "pattern": "^(0|-?[1-9][0-9]*)$"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ManagedAgentEarningsSaleRecordPaymentState"
+          },
+          "taken_back_atomic": {
+            "type": "string",
+            "description": "Portion of `share_atomic` taken back, in millionths of a dollar.",
+            "example": "0",
+            "pattern": "^(0|-?[1-9][0-9]*)$"
+          },
+          "template_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "template_slug": {
+            "type": "string"
+          }
+        }
+      },
+      "ManagedAgentEarningsSaleRecordPaymentState": {
+        "type": "string",
+        "description": "Collection state of an organization's share of a sale record payment.",
+        "enum": [
+          "processing",
+          "on_hold",
+          "collectable",
+          "taken_back"
+        ]
+      },
+      "ManagedAgentEarningsSaleRecordPayments": {
+        "type": "object",
+        "required": [
+          "payments",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "payments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManagedAgentEarningsSaleRecordPayment"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ManagedAgentEarningsSaleRecordRole": {
+        "type": "string",
+        "description": "Role the organization holds on a sale record payment.",
+        "enum": [
+          "hirer",
+          "owner"
+        ]
       },
       "ManagedAgentEarningsTotals": {
         "type": "object",

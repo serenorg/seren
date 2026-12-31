@@ -404,6 +404,23 @@ pub struct UpdateManagedAgentReleaseSourceRequest {
     /// Replaces the source's managed agent template slugs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub templates: Option<Vec<String>>,
+    /// Replaces the managed agent template slugs on `templates` that this source may manage. Managed agent sources only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_approved_templates: Option<Vec<String>>,
+    /// Managed agent sources only; `null` removes the allowance and the reference.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
+    pub new_templates_per_day: Option<Option<i32>>,
+    /// Managed agent sources only. A slug on `templates` that this organization has already released.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
+    pub access_reference_template: Option<Option<String>>,
 }
 
 /// Preserve a present null separately from an omitted field's default.
@@ -1464,6 +1481,10 @@ mod release_source_update_tests {
             json!({"environment": "production"}),
             json!({"label": "CI release", "branch": "main", "environment": null, "templates": ["analyst"]}),
             json!({"label": "CI release", "branch": "release", "environment": "prod", "templates": ["analyst", "reviewer"]}),
+            json!({"new_templates_per_day": 25}),
+            json!({"access_reference_template": "analyst"}),
+            json!({"new_templates_per_day": null}),
+            json!({"access_reference_template": null}),
         ] {
             let request: UpdateManagedAgentReleaseSourceRequest =
                 serde_json::from_value(wire.clone()).unwrap();
