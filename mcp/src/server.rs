@@ -3881,6 +3881,27 @@ pub struct ListSerenAgentTemplateRunsParams {
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct ListOrganizationManagedAgentSalesParams {
+    /// Organization that publishes the managed agents.
+    pub organization_id: Uuid,
+    /// Only sales sent, or whose answer changed, at or after this time (RFC 3339).
+    #[serde(default)]
+    pub changed_since: Option<String>,
+    /// Only sales of this managed agent.
+    #[serde(default)]
+    pub template_slug: Option<String>,
+    /// Sales to return, from 1 to 100. Defaults to 50.
+    #[serde(default)]
+    #[schemars(range(min = 1, max = 100))]
+    pub limit: Option<i64>,
+    /// Sales to skip, newest first. Defaults to 0.
+    #[serde(default)]
+    #[schemars(range(min = 0))]
+    pub offset: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct GetSerenAgentTemplateRunParams {
     /// Slug of a managed agent your organization publishes
     pub template_slug: String,
@@ -4315,6 +4336,28 @@ pub struct GetSerenAgentDeploymentActivityParams {
     /// Pagination offset
     #[serde(default)]
     pub offset: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListSerenAgentDeploymentSalesParams {
+    /// Deployment UUID of the hire.
+    pub deployment_id: Uuid,
+    /// Maximum sales to return, 1 to 100, default 50
+    #[serde(default)]
+    pub limit: Option<i64>,
+    /// Nonnegative pagination offset, default 0
+    #[serde(default)]
+    pub offset: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SerenAgentDeploymentSaleParams {
+    /// Deployment UUID of the hire.
+    pub deployment_id: Uuid,
+    /// The sale's number exactly as the list returned it.
+    pub number: String,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -20324,6 +20367,49 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
+        description = "List the sent sales of every managed agent an organization publishes, newest first, with total, limit and offset. Each sale shows its number, template_slug, display_name, employer (\"Your organization\", or \"Employer\" and the hire's number; never a name), sent_at, email_status, outcome (`open`, `confirmed`, `declined` or `delivered`), outcome_at, lead_time_days, decline_reason, delivered_on, order_value, item_count and hirer_share_basis_points. It never names the hirer, the recipient, the subject or any text. Filter by changed_since (sales sent, or whose answer changed, at or after an RFC 3339 time) and template_slug. Requires the organization's Owner or Admin.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn list_organization_managed_agent_sales(
+        &self,
+        Parameters(params): Parameters<ListOrganizationManagedAgentSalesParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_managed_agent_owner_credential(&extensions)?;
+        if let Some(limit) = params.limit
+            && !(1..=100).contains(&limit)
+        {
+            return Err(McpError::invalid_params(
+                "limit must be between 1 and 100",
+                None,
+            ));
+        }
+        if params.offset.is_some_and(|offset| offset < 0) {
+            return Err(McpError::invalid_params(
+                "offset must not be negative",
+                None,
+            ));
+        }
+        let response = self
+            .api_client(&extensions)?
+            .list_organization_managed_agent_sales(
+                &params.organization_id,
+                params.changed_since.as_deref(),
+                params.limit,
+                params.offset,
+                params.template_slug.as_deref(),
+            )
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
         description = "List what an organization sells on Seren: its Employees, add-ons and data publishers, each with the product key the analytics tools take, and the organization's default day time zone. Requires the organization's Owner or Admin.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -23212,6 +23298,56 @@ API endpoint: {endpoint}",
         let api_client = self.api_client(&extensions)?;
         let response = api_client
             .seren_agent_get_deployment_activity(&params.deployment_id, params.limit, params.offset)
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "List the sale records of a managed agent hire you hold, newest first. Each sale shows its number (such as `S-1`), when it was reserved and sent, its item count, the order email's delivery status, your accepted share in basis points, and the outside seller's latest answer: outcome (`open`, `confirmed`, `declined` or `delivered`), when it was recorded, lead time in days, decline reason, delivery date and any reported order value. Only the hirer's own session or user API key can read this. The managed agent records the seller's answer during a running task; tell it the answer to record it.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn list_seren_agent_deployment_sales(
+        &self,
+        Parameters(params): Parameters<ListSerenAgentDeploymentSalesParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .seren_agent_list_managed_agent_sales(
+                &params.deployment_id,
+                params.limit,
+                params.offset,
+            )
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "Read one sale record of a managed agent hire you hold by its sale number, with or without the `S-` prefix: when it was reserved and sent, its item count, the order email's delivery status, your accepted share in basis points, and the outside seller's latest answer (outcome, when it was recorded, lead time in days, decline reason, delivery date and any reported order value). Only the hirer's own session or user API key can read this.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn get_seren_agent_deployment_sale(
+        &self,
+        Parameters(params): Parameters<SerenAgentDeploymentSaleParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .seren_agent_get_managed_agent_sale(&params.deployment_id, &params.number)
             .into_mcp_result()
             .await?
             .into_inner();
@@ -33618,6 +33754,9 @@ pub(crate) mod tests {
             ("list_seren_agent_work_items", true),
             ("list_seren_agent_skill_proposals", true),
             ("list_seren_agent_publisher_access_requests", true),
+            ("list_seren_agent_deployment_sales", true),
+            ("get_seren_agent_deployment_sale", true),
+            ("list_organization_managed_agent_sales", true),
             ("list_seren_agent_publisher_grants", true),
             ("list_seren_agent_publisher_allowances", true),
             ("get_active_seren_agent_browser_handoff", true),
@@ -33809,6 +33948,143 @@ pub(crate) mod tests {
             .await
             .unwrap();
         assert_eq!(template_catalog_result_json(result), response);
+    }
+
+    #[tokio::test]
+    async fn deployment_sale_tools_forward_hirer_requests() {
+        use wiremock::matchers::{header, method, path, query_param};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let upstream = MockServer::start().await;
+        let deployment_id = Uuid::new_v4();
+        let sale = serde_json::json!({
+            "number": "S-1",
+            "reserved_at": "2026-12-30T00:00:00Z",
+            "sent_at": "2026-12-30T00:05:00Z",
+            "item_count": 2,
+            "email_status": "delivered",
+            "hirer_share_basis_points": 500,
+            "outcome": "confirmed",
+            "outcome_at": "2026-12-31T00:00:00Z",
+            "lead_time_days": 21,
+            "order_value": {"amount_minor": 125000, "currency": "USD"}
+        });
+        let list_response = serde_json::json!({"data": [sale.clone()]});
+        let read_response = serde_json::json!({"data": sale});
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/publishers/seren-agent/deployments/{deployment_id}/sales"
+            )))
+            .and(header("Authorization", "Bearer hirer-key"))
+            .and(query_param("limit", "10"))
+            .and(query_param("offset", "5"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&list_response))
+            .expect(1)
+            .mount(&upstream)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/publishers/seren-agent/deployments/{deployment_id}/sales/S-1"
+            )))
+            .and(header("Authorization", "Bearer hirer-key"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&read_response))
+            .expect(1)
+            .mount(&upstream)
+            .await;
+        let server = SerenMcpServer::new("hirer-key", &upstream.uri()).unwrap();
+        let list = server
+            .list_seren_agent_deployment_sales(
+                Parameters(ListSerenAgentDeploymentSalesParams {
+                    deployment_id,
+                    limit: Some(10),
+                    offset: Some(5),
+                }),
+                Extensions::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(template_catalog_result_json(list), list_response);
+        let read = server
+            .get_seren_agent_deployment_sale(
+                Parameters(SerenAgentDeploymentSaleParams {
+                    deployment_id,
+                    number: "S-1".into(),
+                }),
+                Extensions::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(template_catalog_result_json(read), read_response);
+        upstream.verify().await;
+    }
+
+    #[tokio::test]
+    async fn organization_sales_list_sends_each_filter_under_its_own_name() {
+        use wiremock::matchers::{method, path, query_param};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let organization_id = Uuid::new_v4();
+        let upstream = MockServer::start().await;
+        let response = serde_json::json!({"data": {
+            "sales": [{
+                "number": "S-1",
+                "template_slug": "example-employee",
+                "display_name": "Example Employee",
+                "employer": "Employer 3",
+                "sent_at": "2026-12-30T00:05:00Z",
+                "email_status": "delivered",
+                "outcome": "confirmed",
+                "outcome_at": "2026-12-31T00:00:00Z",
+                "lead_time_days": 21,
+                "item_count": 2,
+                "hirer_share_basis_points": 500
+            }],
+            "total": 1,
+            "limit": 10,
+            "offset": 5
+        }});
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/organizations/{organization_id}/managed-agent-sales"
+            )))
+            .and(query_param("changed_since", "2026-12-01T00:00:00Z"))
+            .and(query_param("template_slug", "example-employee"))
+            .and(query_param("limit", "10"))
+            .and(query_param("offset", "5"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&response))
+            .expect(1)
+            .mount(&upstream)
+            .await;
+        let server = SerenMcpServer::new("test-key", &upstream.uri()).unwrap();
+        let params = |limit, offset| ListOrganizationManagedAgentSalesParams {
+            organization_id,
+            changed_since: Some("2026-12-01T00:00:00Z".into()),
+            template_slug: Some("example-employee".into()),
+            limit: Some(limit),
+            offset: Some(offset),
+        };
+        assert!(
+            server
+                .list_organization_managed_agent_sales(
+                    Parameters(params(0, 5)),
+                    Extensions::default()
+                )
+                .await
+                .is_err()
+        );
+        assert!(
+            server
+                .list_organization_managed_agent_sales(
+                    Parameters(params(10, -1)),
+                    Extensions::default()
+                )
+                .await
+                .is_err()
+        );
+        let result = server
+            .list_organization_managed_agent_sales(Parameters(params(10, 5)), Extensions::default())
+            .await
+            .expect("sale filters should reach the API under their own names");
+        assert_eq!(template_catalog_result_json(result), response);
+        upstream.verify().await;
     }
 
     #[tokio::test]
