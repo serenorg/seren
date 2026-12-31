@@ -3059,6 +3059,22 @@ pub struct DecideSerenAgentPublisherAccessParams {
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct SerenAgentEmployerAgreementParams {
+    /// Deployment UUID of the hire.
+    pub deployment_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DecideSerenAgentEmployerAgreementParams {
+    /// Deployment UUID of the hire.
+    pub deployment_id: Uuid,
+    /// offer_id and agreement_text_id exactly as get_seren_agent_employer_agreement returned them, and decision: accepted or rejected.
+    pub request: seren::DecideEmployerAgreementRequest,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AddSerenAgentPublisherGrantParams {
     pub deployment_id: Uuid,
     pub request: seren::AddManagedAgentPublisherGrant,
@@ -3280,6 +3296,41 @@ pub struct SetSerenAgentTemplateRunFeeParams {
     /// Run kind key declared by the template's current release.
     pub kind: String,
     pub request: seren::SetManagedAgentRunFee,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SerenAgentTemplateEmployerAgreementParams {
+    /// Organization that publishes the managed agent.
+    pub organization_id: Uuid,
+    /// Managed agent template slug.
+    pub slug: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListSerenAgentTemplateEmployerAgreementParams {
+    /// Organization that publishes the managed agent.
+    pub organization_id: Uuid,
+    /// Managed agent template slug.
+    pub slug: String,
+    /// Maximum number of rows to return, from 1 to 100. Defaults to 50.
+    #[serde(default)]
+    pub limit: Option<std::num::NonZeroU64>,
+    /// Number of newest rows to skip, 0 or more. Defaults to 0.
+    #[serde(default)]
+    pub offset: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetSerenAgentTemplateEmployerAgreementParams {
+    /// Organization that publishes the managed agent.
+    pub organization_id: Uuid,
+    /// Managed agent template slug.
+    pub slug: String,
+    /// The offer to set, for example {"hirer_share_basis_points": 6000}.
+    pub request: seren::SetManagedAgentEmployerAgreementOffer,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -18679,6 +18730,56 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
+        description = "Read the Employer agreement of a hired managed agent: the current open offer (offer_id, the hirer's share in basis points, and Seren's agreement text with agreement_text_id, agreement_label and agreement_body; null when nothing is offered), the hirer's newest decision with its receipt (receipt_id, decision, decided_at, offer_id, agreement_text_id, agreement_label, hirer_share_basis_points; null when the hirer never decided), and whether selling is on or off. Requires the hirer's session or user API key.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn get_seren_agent_employer_agreement(
+        &self,
+        Parameters(params): Parameters<SerenAgentEmployerAgreementParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .seren_agent_get_managed_agent_employer_agreement(&params.deployment_id)
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "Record the hirer's acceptance or rejection of a hired managed agent's current open Employer agreement offer and Seren's active agreement text. Accepting binds the hirer's organization. Call get_seren_agent_employer_agreement first, show the user the offer and the agreement text, and get their explicit yes or no before calling. Send offer_id and agreement_text_id exactly as that read returned them, with decision accepted or rejected. Seren refuses a decision on an offer or text that changed with employer_agreement_offer_changed; report refusals as they are, read again and ask the user again. Repeating the same decision returns the existing receipt without writing another record. Only the hirer's session or user API key may decide.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn decide_seren_agent_employer_agreement(
+        &self,
+        Parameters(params): Parameters<DecideSerenAgentEmployerAgreementParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_writes_allowed(&extensions)?;
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .seren_agent_decide_managed_agent_employer_agreement(
+                &params.deployment_id,
+                &params.request,
+            )
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
         description = "List current publisher grants of an Employee owned by the authenticated user.",
         annotations(
             read_only_hint = true,
@@ -19796,6 +19897,125 @@ API endpoint: {endpoint}",
         let response = self
             .api_client(&extensions)?
             .list_managed_agent_run_fee_changes(&params.organization_id, &params.slug, &params.kind)
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "Read a managed agent's open Employer agreement offer (offer_id, the hirer's share in basis points with 6000 = 60%, set_at, set_by_user_id; null when selling is off for this managed agent) and Seren's active agreement text (text_id and label; null when Seren has none). Requires the session or user API key of an Owner of the publishing organization.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_seren_agent_template_employer_agreement(
+        &self,
+        Parameters(params): Parameters<SerenAgentTemplateEmployerAgreementParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .get_managed_agent_employer_agreement_offer(&params.organization_id, &params.slug)
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "Set or replace a managed agent's Employer agreement offer after the Owner's explicit yes. Send hirer_share_basis_points, the hirer's share of what the publishing organization and the hirer split, in whole basis points from 0 to 10000 (6000 = 60%). Changing the hirer's share closes the previous offer and pauses selling for every existing hire of this managed agent until its hirer accepts the new share; orders already sent keep their share. Repeating the current share writes nothing and leaves existing acceptances in force. Requires the session or user API key of an Owner of the publishing organization.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn set_seren_agent_template_employer_agreement(
+        &self,
+        Parameters(params): Parameters<SetSerenAgentTemplateEmployerAgreementParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_writes_allowed(&extensions)?;
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .put_managed_agent_employer_agreement_offer(
+                &params.organization_id,
+                &params.slug,
+                &params.request,
+            )
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "Close a managed agent's open Employer agreement offer after the Owner's explicit yes. This turns selling off for every hire of this managed agent; orders already sent keep their share. Requires the session or user API key of an Owner of the publishing organization.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn remove_seren_agent_template_employer_agreement(
+        &self,
+        Parameters(params): Parameters<SerenAgentTemplateEmployerAgreementParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_writes_allowed(&extensions)?;
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .delete_managed_agent_employer_agreement_offer(&params.organization_id, &params.slug)
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "List every Employer agreement offer ever set for a managed agent, newest first: offer_id, hirer_share_basis_points, set_at, set_by_user_id, set_by_release_source_id when a release source set it, and closed_at when the offer was replaced or removed. limit is 1 to 100 (default 50); offset skips newest rows (default 0). Requires the session or user API key of an Owner of the publishing organization.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_seren_agent_template_employer_agreement_changes(
+        &self,
+        Parameters(params): Parameters<ListSerenAgentTemplateEmployerAgreementParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .list_managed_agent_employer_agreement_offers(
+                &params.organization_id,
+                &params.slug,
+                params.limit,
+                params.offset,
+            )
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "List anonymized hirer decision receipts for a managed agent's Employer agreement, newest first. Each receipt has receipt_id, employer (Your organization for a hire inside the publishing organization, otherwise Employer and the hire's label number), decision (accepted or rejected), decided_at, agreement_label, hirer_share_basis_points, offer_id, and in_force (true when it is its hire's newest decision, is accepted, and its offer is still open). limit is 1 to 100 (default 50); offset skips newest rows (default 0). Requires the session or user API key of an Owner of the publishing organization.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_seren_agent_template_employer_agreement_acceptances(
+        &self,
+        Parameters(params): Parameters<ListSerenAgentTemplateEmployerAgreementParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .list_managed_agent_employer_agreement_acceptances(
+                &params.organization_id,
+                &params.slug,
+                params.limit,
+                params.offset,
+            )
             .into_mcp_result()
             .await?
             .into_inner();
@@ -33343,6 +33563,14 @@ pub(crate) mod tests {
             ("set_seren_agent_template_run_fee", false),
             ("remove_seren_agent_template_run_fee", false),
             ("list_seren_agent_template_run_fee_changes", true),
+            ("get_seren_agent_template_employer_agreement", true),
+            ("set_seren_agent_template_employer_agreement", false),
+            ("remove_seren_agent_template_employer_agreement", false),
+            ("list_seren_agent_template_employer_agreement_changes", true),
+            (
+                "list_seren_agent_template_employer_agreement_acceptances",
+                true,
+            ),
             ("start_chatgpt_sign_in", false),
             ("get_chatgpt_sign_in", true),
             ("get_seren_agent_template_model", true),
@@ -33400,6 +33628,8 @@ pub(crate) mod tests {
             ("update_seren_agent_checkins", false),
             ("create_seren_agent_work_feedback", false),
             ("decide_seren_agent_publisher_access_request", false),
+            ("get_seren_agent_employer_agreement", true),
+            ("decide_seren_agent_employer_agreement", false),
             ("add_seren_agent_publisher_grant", false),
             ("revoke_seren_agent_publisher_grant", false),
             ("revoke_seren_agent_publisher_allowance", false),
@@ -33467,6 +33697,9 @@ pub(crate) mod tests {
             ("refuse_seren_agent_held_release", false),
             ("set_seren_agent_template_model_credentials", true),
             ("detach_seren_agent_template_model_credentials", true),
+            ("decide_seren_agent_employer_agreement", true),
+            ("set_seren_agent_template_employer_agreement", true),
+            ("remove_seren_agent_template_employer_agreement", true),
         ] {
             let tool = tools
                 .iter()
@@ -34122,6 +34355,241 @@ pub(crate) mod tests {
             .unwrap();
         assert!(!result.is_error.unwrap_or(false));
         assert_eq!(proxy.received_requests().await.unwrap().len(), 1);
+        proxy.verify().await;
+    }
+
+    #[tokio::test]
+    async fn employer_agreement_decision_sends_the_offer_the_hirer_saw() {
+        use wiremock::matchers::{body_json, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let deployment_id = Uuid::new_v4();
+        let offer_id = Uuid::new_v4();
+        let agreement_text_id = Uuid::new_v4();
+        let route = format!(
+            "/publishers/seren-agent/deployments/{deployment_id}/employer-agreement/decision"
+        );
+        let body = serde_json::json!({
+            "offer_id": offer_id,
+            "agreement_text_id": agreement_text_id,
+            "decision": "accepted"
+        });
+        let params = || DecideSerenAgentEmployerAgreementParams {
+            deployment_id,
+            request: serde_json::from_value(body.clone()).unwrap(),
+        };
+        let answer = serde_json::json!({"data": {
+            "offer": {
+                "offer_id": offer_id,
+                "hirer_share_basis_points": 6000,
+                "agreement_text_id": agreement_text_id,
+                "agreement_label": "Employer agreement 1",
+                "agreement_body": "Terms"
+            },
+            "decision": {
+                "receipt_id": Uuid::new_v4(),
+                "decision": "accepted",
+                "decided_at": "2026-12-31T00:00:00Z",
+                "offer_id": offer_id,
+                "agreement_text_id": agreement_text_id,
+                "agreement_label": "Employer agreement 1",
+                "hirer_share_basis_points": 6000
+            },
+            "selling": "on"
+        }});
+
+        let upstream = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(route.clone()))
+            .and(body_json(&body))
+            .respond_with(ResponseTemplate::new(200).set_body_json(answer.clone()))
+            .expect(1)
+            .mount(&upstream)
+            .await;
+        let server = SerenMcpServer::new("hirer-key", &upstream.uri()).unwrap();
+        let result = server
+            .decide_seren_agent_employer_agreement(Parameters(params()), Extensions::default())
+            .await
+            .unwrap();
+        assert_eq!(template_catalog_result_json(result), answer);
+        upstream.verify().await;
+
+        let changed = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(route.clone()))
+            .and(body_json(&body))
+            .respond_with(ResponseTemplate::new(409).set_body_json(serde_json::json!({
+                "error": "employer_agreement_offer_changed",
+                "message": "The offer or agreement text changed before the decision was recorded"
+            })))
+            .expect(1)
+            .mount(&changed)
+            .await;
+        let server = SerenMcpServer::new("hirer-key", &changed.uri()).unwrap();
+        let error = server
+            .decide_seren_agent_employer_agreement(Parameters(params()), Extensions::default())
+            .await
+            .expect_err("a changed offer must be refused");
+        assert!(
+            error.message.contains("employer_agreement_offer_changed"),
+            "{error:?}"
+        );
+        changed.verify().await;
+
+        let read_only = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+            .expect(0)
+            .mount(&read_only)
+            .await;
+        let server = SerenMcpServer::new("hirer-key", &read_only.uri()).unwrap();
+        let error = server
+            .decide_seren_agent_employer_agreement(
+                Parameters(params()),
+                extensions_with_headers(&[("x-read-only", "true")]),
+            )
+            .await
+            .expect_err("read-only mode must refuse the decision");
+        assert!(error.message.contains("Read-only"), "{error:?}");
+        read_only.verify().await;
+    }
+
+    #[tokio::test]
+    async fn template_employer_agreement_tools_forward_owner_requests() {
+        use wiremock::{
+            Mock, MockServer, ResponseTemplate,
+            matchers::{body_json, header, method, path},
+        };
+        let organization_id = Uuid::from_u128(42);
+        let route =
+            format!("/organizations/{organization_id}/templates/example/employer-agreement");
+        let offer = serde_json::json!({
+            "offer_id": Uuid::from_u128(7),
+            "hirer_share_basis_points": 6000,
+            "set_at": "2026-12-31T00:00:00Z",
+            "set_by_user_id": Uuid::from_u128(1)
+        });
+        let view = serde_json::json!({"data": {
+            "offer": offer,
+            "agreement_text": {"text_id": Uuid::from_u128(8), "label": "Employer agreement 1"}
+        }});
+        let closed = serde_json::json!({"data": {
+            "agreement_text": {"text_id": Uuid::from_u128(8), "label": "Employer agreement 1"}
+        }});
+        let history = serde_json::json!({"data": [offer]});
+        let receipt_id = Uuid::from_u128(9);
+        let acceptances = serde_json::json!({"data": [{
+            "receipt_id": receipt_id,
+            "employer": "Employer 1",
+            "decision": "accepted",
+            "decided_at": "2026-12-31T01:00:00Z",
+            "agreement_label": "Employer agreement 1",
+            "hirer_share_basis_points": 6000,
+            "offer_id": Uuid::from_u128(7),
+            "in_force": true
+        }]});
+        let proxy = MockServer::start().await;
+        for (verb, endpoint, request, response) in [
+            ("GET", route.clone(), None, view.clone()),
+            (
+                "PUT",
+                route.clone(),
+                Some(serde_json::json!({"hirer_share_basis_points": 6000})),
+                view.clone(),
+            ),
+            ("DELETE", route.clone(), None, closed.clone()),
+            ("GET", format!("{route}/history"), None, history.clone()),
+            (
+                "GET",
+                format!("{route}/acceptances"),
+                None,
+                acceptances.clone(),
+            ),
+        ] {
+            let mut mock = Mock::given(method(verb))
+                .and(path(endpoint))
+                .and(header("authorization", "Bearer agreement-owner-key"));
+            if let Some(request) = request {
+                mock = mock.and(body_json(request));
+            }
+            mock.respond_with(ResponseTemplate::new(200).set_body_json(response))
+                .expect(1)
+                .mount(&proxy)
+                .await;
+        }
+        let server = SerenMcpServer::new("agreement-owner-key", &proxy.uri()).unwrap();
+        let params = || SerenAgentTemplateEmployerAgreementParams {
+            organization_id,
+            slug: "example".into(),
+        };
+        let list_params = || ListSerenAgentTemplateEmployerAgreementParams {
+            organization_id,
+            slug: "example".into(),
+            limit: None,
+            offset: None,
+        };
+        let set_params = || -> SetSerenAgentTemplateEmployerAgreementParams {
+            serde_json::from_value(serde_json::json!({
+                "organization_id": organization_id,
+                "slug": "example",
+                "request": {"hirer_share_basis_points": 6000}
+            }))
+            .unwrap()
+        };
+        let read_only = || extensions_with_headers(&[("x-read-only", "true")]);
+
+        let error = server
+            .set_seren_agent_template_employer_agreement(Parameters(set_params()), read_only())
+            .await
+            .unwrap_err();
+        assert!(error.message.contains("Read-only"), "{error:?}");
+        let error = server
+            .remove_seren_agent_template_employer_agreement(Parameters(params()), read_only())
+            .await
+            .unwrap_err();
+        assert!(error.message.contains("Read-only"), "{error:?}");
+        assert!(proxy.received_requests().await.unwrap().is_empty());
+
+        let result = server
+            .get_seren_agent_template_employer_agreement(Parameters(params()), read_only())
+            .await
+            .unwrap();
+        assert_eq!(template_catalog_result_json(result), view);
+        let result = server
+            .set_seren_agent_template_employer_agreement(
+                Parameters(set_params()),
+                Extensions::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(template_catalog_result_json(result), view);
+        let result = server
+            .remove_seren_agent_template_employer_agreement(
+                Parameters(params()),
+                Extensions::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(template_catalog_result_json(result), closed);
+        let result = server
+            .list_seren_agent_template_employer_agreement_changes(
+                Parameters(list_params()),
+                read_only(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(template_catalog_result_json(result), history);
+        let result = server
+            .list_seren_agent_template_employer_agreement_acceptances(
+                Parameters(list_params()),
+                read_only(),
+            )
+            .await
+            .unwrap();
+        let receipt = &template_catalog_result_json(result)["data"][0];
+        assert_eq!(receipt["receipt_id"], serde_json::json!(receipt_id));
+        assert_eq!(receipt["agreement_label"], "Employer agreement 1");
+        assert_eq!(receipt["hirer_share_basis_points"], 6000);
+        assert_eq!(proxy.received_requests().await.unwrap().len(), 5);
         proxy.verify().await;
     }
 

@@ -10061,7 +10061,7 @@
         "tags": [
           "seren-agent"
         ],
-        "summary": "Run one action as the managed agent release source this hire is approved for. Only the hire's own current runtime key is accepted, and only when a built-in Owner of the publishing organization approved this managed agent as an unrevoked release source, the organization still publishes it, and the person who made the hire is an active Owner or Admin of that organization. Every call checks all of these again. The answer's shape depends on the action. Actions: `describe` changes nothing and answers the source's managed agent, its daily new-agent number, how many agents it added today and in total, and its access reference agent with that agent's current revision. `create_managed_agent` (`{\"kind\": \"create_managed_agent\", \"slug\", \"display_name\", \"files\": [{\"path\", \"content\"}], \"capabilities\", \"skill_slugs\", \"release_note\"}`) creates a new unlisted managed agent of the publishing organization from the source's access reference agent: the new agent takes the reference's current code, files and deploy defaults, and only the text of 1 to 8 named reference files (each at most 65,536 bytes) differs. The source never supplies a bundle, a script or a deploy default. Each new agent counts against the source's daily number on the current UTC day. It answers `slug`, `created`, `revision`, `new_templates_today` and `new_templates_per_day`; repeating a call for an agent this source already created changes nothing and answers `created: false`. Refusals: `400 release_source_files_invalid` (no files, more than 8, a path named twice, a file too long or an invalid result), `400 release_source_file_not_in_reference` (a path the reference agent does not have), `400 release_source_files_change_access` (the files would change what the agent can reach), `403 release_source_unattended_not_approved` (the source has no daily number), `409 release_source_template_slug_in_use` (another managed agent or release source already uses the address), `409 release_source_new_template_limit_reached` (with `today`, `per_day` and `resets_at` in `details`), and every refusal of a managed agent template release, such as `409 managed_agent_template_slug_reserved`, `409 managed_agent_template_page_slug_taken`, `409 managed_agent_template_name_in_use`, `409 managed_agent_template_name_retired`, `409 publisher_name_required`, `409 publisher_handle_required` and `409 run_fee_below_minimum`. `set_profile` changes the named fields of the `profile` of the managed agent `slug`, with the same rules as an Owner's profile edit, and answers the updated profile; it never changes the name (`display_name` answers 403 `release_source_cannot_rename` and charges nothing). `set_picture` replaces the picture of the managed agent `slug` with `content_base64`, standard base64 of a picture of `content_type`, with the same size, format and shape rules as an Owner's picture upload, and answers the updated profile; text that is not valid base64 answers 400 `release_source_picture_invalid`, and 503 `avatar_processing_unavailable` asks the source to retry after a pause. Both act only on a published managed agent the source is approved to manage (otherwise 403 `release_source_profile_not_approved`) and refuse a suspended managed agent or profile as an Owner's edit does.",
+        "summary": "Run one action as the managed agent release source this hire is approved for. Only the hire's own current runtime key is accepted, and only when a built-in Owner of the publishing organization approved this managed agent as an unrevoked release source, the organization still publishes it, and the person who made the hire is an active Owner or Admin of that organization. Every call checks all of these again. The answer's shape depends on the action. Actions: `describe` changes nothing and answers the source's managed agent, its daily new-agent number, how many agents it added today and in total, and its access reference agent with that agent's current revision. `create_managed_agent` (`{\"kind\": \"create_managed_agent\", \"slug\", \"display_name\", \"files\": [{\"path\", \"content\"}], \"capabilities\", \"skill_slugs\", \"release_note\"}`) creates a new unlisted managed agent of the publishing organization from the source's access reference agent: the new agent takes the reference's current code, files and deploy defaults, and only the text of 1 to 8 named reference files (each at most 65,536 bytes) differs. The source never supplies a bundle, a script or a deploy default. Each new agent counts against the source's daily number on the current UTC day. It answers `slug`, `created`, `revision`, `new_templates_today` and `new_templates_per_day`; repeating a call for an agent this source already created changes nothing and answers `created: false`. Refusals: `400 release_source_files_invalid` (no files, more than 8, a path named twice, a file too long or an invalid result), `400 release_source_file_not_in_reference` (a path the reference agent does not have), `400 release_source_files_change_access` (the files would change what the agent can reach), `403 release_source_unattended_not_approved` (the source has no daily number), `409 release_source_template_slug_in_use` (another managed agent or release source already uses the address), `409 release_source_new_template_limit_reached` (with `today`, `per_day` and `resets_at` in `details`), `409 release_source_reference_not_releasable` (the reference agent's current release has no root `SKILL.md`; an Owner must release it with one first), and every refusal of a managed agent template release, such as `409 managed_agent_template_slug_reserved`, `409 managed_agent_template_page_slug_taken`, `409 managed_agent_template_name_in_use`, `409 managed_agent_template_name_retired`, `409 publisher_name_required`, `409 publisher_handle_required` and `409 run_fee_below_minimum`. `set_profile` changes the named fields of the `profile` of the managed agent `slug`, with the same rules as an Owner's profile edit, and answers the updated profile; it never changes the name (`display_name` answers 403 `release_source_cannot_rename` and charges nothing). `set_picture` replaces the picture of the managed agent `slug` with `content_base64`, standard base64 of a picture of `content_type`, with the same size, format and shape rules as an Owner's picture upload, and answers the updated profile; text that is not valid base64 answers 400 `release_source_picture_invalid`, and 503 `avatar_processing_unavailable` asks the source to retry after a pause. Both act only on a published managed agent the source is approved to manage (otherwise 403 `release_source_profile_not_approved`) and refuse a suspended managed agent or profile as an Owner's edit does. `release_managed_agent` (`{\"kind\": \"release_managed_agent\", \"slug\", \"files\": [{\"path\", \"content\"}], \"release_note\"}`) re-releases a managed agent this source created from the reference agent's current release with the named files replaced, under the same file rules as `create_managed_agent`, keeping her name and listing, and offers the release to her hires under each hirer's own update setting. Her release publishes without a hold when its access equals the reference agent's current release; any other access change is held for an Owner or Admin. It answers `slug`, `revision` and `revision_added` (`false` when her files already equal this release). Refusals: `403 release_source_template_not_added` (a managed agent this source did not create, or a source with no reference agent), the three file refusals of `create_managed_agent`, `409 release_source_reference_not_releasable`, `409 managed_agent_release_held` (with `reason`) and every refusal of a managed agent template release. `set_listing` (`{\\\"kind\\\": \\\"set_listing\\\", \\\"slug\\\", \\\"listed\\\"}`) lists or unlists the managed agent `slug` and answers its row as the Owner's listing route does; `set_run_fee` (`{\\\"kind\\\": \\\"set_run_fee\\\", \\\"slug\\\", \\\"run_kind\\\", \\\"run_fee_atomic\\\"}`) sets the fixed task fee of one run kind of her current release and answers the fee setting as the Owner's fee route does. Both act only on a managed agent the source manages (otherwise 403 `release_source_profile_not_approved`) and follow the Owner's rules: a suspended managed agent can be unlisted but not listed, Seren's takedowns answer 409 `unlisted_by_seren` or `managed_agent_template_archived`, and a fee below the run kind's minimum answers 409 `run_fee_below_minimum`. A source sets only a fixed task fee; percentage and per-order fees answer 403 `release_source_fee_not_allowed`.",
         "operationId": "seren_agent_run_managed_agent_release_source_action",
         "parameters": [
           {
@@ -10087,7 +10087,7 @@
         },
         "responses": {
           "200": {
-            "description": "The action's answer; `describe` answers the release source description, `create_managed_agent` answers the created agent, and `set_profile` and `set_picture` answer the managed agent's updated profile. Do not cache this response.",
+            "description": "The action's answer; `describe` answers the release source description, `create_managed_agent` answers the created agent, `release_managed_agent` answers the re-released agent, `set_profile` and `set_picture` answer the managed agent's updated profile, `set_listing` answers her row and `set_run_fee` answers the run kind's fee setting. Do not cache this response.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10097,7 +10097,7 @@
             }
           },
           "400": {
-            "description": "Invalid request body or unknown action kind, or `create_managed_agent` files that are invalid (`release_source_files_invalid`), not in the reference agent (`release_source_file_not_in_reference`) or change access (`release_source_files_change_access`), another release refusal, an invalid profile or picture, or `content_base64` that is not valid base64 (`release_source_picture_invalid`)",
+            "description": "Invalid request body or unknown action kind, or `create_managed_agent` or `release_managed_agent` files that are invalid (`release_source_files_invalid`), not in the reference agent (`release_source_file_not_in_reference`) or change access (`release_source_files_change_access`), another release refusal, an invalid profile or picture, or `content_base64` that is not valid base64 (`release_source_picture_invalid`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -10107,7 +10107,7 @@
             }
           },
           "403": {
-            "description": "Credential is not this hire's current runtime key (`managed_agent_runtime_key_required`), this hire is not approved as that release source (`release_source_not_approved_for_hire`), the hirer is not an active Owner or Admin of the publishing organization (`release_source_hirer_not_approver`), the source has no daily number for new agents (`release_source_unattended_not_approved`), the source is not approved to manage the managed agent (`release_source_profile_not_approved`), the profile edit names `display_name` (`release_source_cannot_rename`), or the managed agent or its profile is suspended",
+            "description": "Credential is not this hire's current runtime key (`managed_agent_runtime_key_required`), this hire is not approved as that release source (`release_source_not_approved_for_hire`), the hirer is not an active Owner or Admin of the publishing organization (`release_source_hirer_not_approver`), the source has no daily number for new agents (`release_source_unattended_not_approved`), the source is not approved to manage the managed agent (`release_source_profile_not_approved`), the profile edit names `display_name` (`release_source_cannot_rename`), `release_managed_agent` names a managed agent this source did not create (`release_source_template_not_added`), `set_run_fee` is not a fixed task fee (`release_source_fee_not_allowed`), or the managed agent or its profile is suspended",
             "content": {
               "application/json": {
                 "schema": {
@@ -10127,7 +10127,7 @@
             }
           },
           "409": {
-            "description": "`create_managed_agent`: the address is in use (`release_source_template_slug_in_use`), the daily number is reached (`release_source_new_template_limit_reached`, with `today`, `per_day` and `resets_at` in `details`), a managed agent template release conflict, or a profile edit that conflicts with another managed agent, such as a page address in use",
+            "description": "`create_managed_agent`: the address is in use (`release_source_template_slug_in_use`), the daily number is reached (`release_source_new_template_limit_reached`, with `today`, `per_day` and `resets_at` in `details`), `create_managed_agent` or `release_managed_agent`: the reference agent's current release has no root `SKILL.md` (`release_source_reference_not_releasable`), a held `release_managed_agent` release (`managed_agent_release_held`), a managed agent template release conflict, a profile edit that conflicts with another managed agent, such as a page address in use, a listing Seren's takedown refuses (`unlisted_by_seren`, `managed_agent_template_archived`, `managed_agent_fixed_revision_required`), or a fee below the run kind's minimum (`run_fee_below_minimum`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -10271,9 +10271,9 @@
           },
           {
             "name": "start",
-            "in": "path",
+            "in": "query",
             "description": "First included day (`YYYY-MM-DD`). Default: 30 days before today in `timezone`.",
-            "required": true,
+            "required": false,
             "schema": {
               "type": [
                 "string",
@@ -10283,9 +10283,9 @@
           },
           {
             "name": "end",
-            "in": "path",
+            "in": "query",
             "description": "Exclusive end day (`YYYY-MM-DD`). Default: tomorrow in `timezone`, so today is included. The range is 1 to 366 days and cannot end after tomorrow.",
-            "required": true,
+            "required": false,
             "schema": {
               "type": [
                 "string",
@@ -10295,9 +10295,9 @@
           },
           {
             "name": "timezone",
-            "in": "path",
+            "in": "query",
             "description": "An IANA time zone name such as `America/New_York`. Default: the organization's day time zone, else `UTC`.",
-            "required": true,
+            "required": false,
             "schema": {
               "type": [
                 "string",
@@ -10307,9 +10307,9 @@
           },
           {
             "name": "product",
-            "in": "path",
+            "in": "query",
             "description": "One product key from the products list.",
-            "required": true,
+            "required": false,
             "schema": {
               "type": [
                 "string",
@@ -10319,9 +10319,9 @@
           },
           {
             "name": "release",
-            "in": "path",
+            "in": "query",
             "description": "One release number. Requires a `managed_agent` product.",
-            "required": true,
+            "required": false,
             "schema": {
               "type": [
                 "integer",
@@ -10332,9 +10332,9 @@
           },
           {
             "name": "by_release",
-            "in": "path",
+            "in": "query",
             "description": "When `true`, adds per-release rows for managed agents.",
-            "required": true,
+            "required": false,
             "schema": {
               "type": [
                 "boolean",
@@ -47688,6 +47688,36 @@
           "unknown"
         ]
       },
+      "ReleaseManagedAgent": {
+        "type": "object",
+        "required": [
+          "slug",
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReplacedFile"
+            },
+            "description": "1 to 8 files of the reference agent whose text the agent replaces."
+          },
+          "release_note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Plain-text note recorded with the release.",
+            "maxLength": 2000,
+            "minLength": 1
+          },
+          "slug": {
+            "type": "string",
+            "description": "Address of a managed agent this source created."
+          }
+        },
+        "additionalProperties": false
+      },
       "ReleaseSourceAction": {
         "oneOf": [
           {
@@ -47761,6 +47791,69 @@
                     "type": "string",
                     "enum": [
                       "set_picture"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReleaseManagedAgent"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "release_managed_agent"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SetListing"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "set_listing"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SetRunFee"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "set_run_fee"
                     ]
                   }
                 }
@@ -49565,6 +49658,23 @@
         },
         "additionalProperties": false
       },
+      "SetListing": {
+        "type": "object",
+        "description": "Lists or unlists a managed agent the source manages, under Seren's takedown rules.",
+        "required": [
+          "slug",
+          "listed"
+        ],
+        "properties": {
+          "listed": {
+            "type": "boolean"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "SetManagedAgentTemplateUpdateSettingRequest": {
         "type": "object",
         "required": [
@@ -49610,6 +49720,31 @@
         "properties": {
           "profile": {
             "$ref": "#/components/schemas/PutManagedAgentTemplateProfile"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetRunFee": {
+        "type": "object",
+        "description": "Sets the fixed task fee of one run kind of a managed agent the source manages.",
+        "required": [
+          "slug",
+          "run_kind",
+          "run_fee_atomic"
+        ],
+        "properties": {
+          "run_fee_atomic": {
+            "type": "integer",
+            "format": "int64",
+            "description": "USD atomic units in whole cents, at or above the run kind's minimum.",
+            "multipleOf": 10000,
+            "minimum": 0
+          },
+          "run_kind": {
+            "type": "string"
           },
           "slug": {
             "type": "string"
