@@ -2046,6 +2046,12 @@ pub struct UpdatePublisherParams {
     /// Omit to keep the current setting.
     #[serde(default)]
     pub forward_caller_identity: Option<bool>,
+    /// Who may query this database publisher. callers is `everyone` (any caller Seren admits) or
+    /// `own_managed_agents` (only hires of managed agents published by the publisher's own
+    /// organization; their queries run as the database role named in reader_role, which is then required).
+    /// Only for a publisher whose database is a SerenDB database. Omit to keep the current setting.
+    #[serde(default)]
+    pub database_access: Option<seren::PublisherDatabaseAccess>,
     /// Default headers included in upstream requests
     #[serde(default)]
     pub upstream_headers: Option<HashMap<String, String>>,
@@ -7004,6 +7010,32 @@ fn ensure_forward_caller_identity_saved(
             seren::FORWARD_CALLER_IDENTITY_UNCONFIRMED,
             None,
         ));
+    }
+    Ok(())
+}
+
+const DATABASE_ACCESS_UNCONFIRMED: &str = "This Seren server did not confirm database_access; the publisher's database access setting is not confirmed. Inspect the publisher before retrying.";
+
+/// Fails a publisher update that sent `database_access` when the response doesn't carry
+/// the same setting, as an older Seren server ignores the field.
+fn ensure_database_access_saved(
+    requested: Option<&seren::PublisherDatabaseAccess>,
+    response: &serde_json::Value,
+) -> Result<(), McpError> {
+    let Some(requested) = requested else {
+        return Ok(());
+    };
+    let sent = serde_json::to_value(requested)
+        .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+    let saved = response.pointer("/data/database_access");
+    let same = |key: &str| {
+        sent.get(key).filter(|value| !value.is_null())
+            == saved
+                .and_then(|saved| saved.get(key))
+                .filter(|value| !value.is_null())
+    };
+    if !(same("callers") && same("reader_role")) {
+        return Err(McpError::internal_error(DATABASE_ACCESS_UNCONFIRMED, None));
     }
     Ok(())
 }
@@ -16340,6 +16372,7 @@ API endpoint: {endpoint}",
             passthrough_header_rewrite,
             passthrough_header_value_format,
             forward_caller_identity,
+            database_access,
             upstream_headers,
             auth_type,
             oauth2_token_url,
@@ -16522,6 +16555,7 @@ API endpoint: {endpoint}",
                 .transpose()
                 .map_err(|e| McpError::invalid_params(e.to_string(), None))?,
             forward_caller_identity,
+            database_access: database_access.clone(),
             resource_id_response_path: None,
             resource_id_url_pattern: None,
             upstream_cost_response_path,
@@ -16569,6 +16603,7 @@ API endpoint: {endpoint}",
             .execute_api_json(&extensions, reqwest::Method::PUT, url, Some(&body))
             .await?;
         ensure_forward_caller_identity_saved(forward_caller_identity, &result)?;
+        ensure_database_access_saved(database_access.as_ref(), &result)?;
 
         Ok(CallToolResult::success(vec![json_content(&result)?]))
     }
@@ -31604,6 +31639,8 @@ pub(crate) mod tests {
             "files_withheld_templates": [],
             "proposes_only_templates": [],
             "first_release_approved_templates": [],
+            "profile_approved_templates": [],
+            "source_added_template_count": 0,
             "ci_product": "github_actions",
             "issuer": "https://token.actions.githubusercontent.com",
             "repository": "example/employees",

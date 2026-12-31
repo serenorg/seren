@@ -13950,6 +13950,16 @@
           "tool_owned"
         ]
       },
+      "CheckoutOutcome": {
+        "type": "string",
+        "enum": [
+          "order_unconfirmed",
+          "order_confirmed",
+          "payment_confirmed",
+          "order_and_payment_confirmed",
+          "unknown"
+        ]
+      },
       "CloudAddonPageActivation": {
         "type": "object",
         "description": "The public add-on an Activate button showed, and its price.",
@@ -14215,59 +14225,56 @@
         }
       },
       "CloudConversationMessageRunSummary": {
-        "type": "object",
-        "required": [
-          "run_id",
-          "status",
-          "started_at",
-          "updated_at"
-        ],
-        "properties": {
-          "completed_at": {
-            "type": [
-              "string",
-              "null"
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProtectedOutcomes"
+          },
+          {
+            "type": "object",
+            "required": [
+              "run_id",
+              "status",
+              "started_at",
+              "updated_at"
             ],
-            "format": "date-time"
-          },
-          "registration_outcome": {
-            "oneOf": [
-              {
-                "type": "null"
+            "properties": {
+              "completed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
               },
-              {
-                "$ref": "#/components/schemas/RegistrationOutcome"
+              "run_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "status": {
+                "type": "string"
+              },
+              "status_message": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "stop_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "type": "string",
+                "format": "date-time"
               }
-            ]
-          },
-          "run_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "started_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "status": {
-            "type": "string"
-          },
-          "status_message": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "stop_reason": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time"
+            }
           }
-        }
+        ]
       },
       "CloudConversationMessageUnavailable": {
         "type": "object",
@@ -17898,19 +17905,7 @@
             "$ref": "#/components/schemas/CloudDeploymentRunEvent"
           },
           {
-            "type": "object",
-            "properties": {
-              "registration_outcome": {
-                "oneOf": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "$ref": "#/components/schemas/RegistrationOutcome"
-                  }
-                ]
-              }
-            }
+            "$ref": "#/components/schemas/ProtectedOutcomes"
           }
         ]
       },
@@ -23929,19 +23924,7 @@
                 "$ref": "#/components/schemas/CloudDeploymentRunEvent"
               },
               {
-                "type": "object",
-                "properties": {
-                  "registration_outcome": {
-                    "oneOf": [
-                      {
-                        "type": "null"
-                      },
-                      {
-                        "$ref": "#/components/schemas/RegistrationOutcome"
-                      }
-                    ]
-                  }
-                }
+                "$ref": "#/components/schemas/ProtectedOutcomes"
               }
             ]
           },
@@ -30507,7 +30490,8 @@
           "schedule",
           "chat",
           "webhook",
-          "api"
+          "api",
+          "peer_request"
         ]
       },
       "ManagedAgentRuntimeAdapter": {
@@ -32508,6 +32492,52 @@
           }
         }
       },
+      "ProtectedOutcomes": {
+        "type": "object",
+        "description": "Verified effects visible to the hiring user after a failed run.",
+        "properties": {
+          "channel_reply_outcome": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReplyOutcome"
+              }
+            ]
+          },
+          "checkout_outcome": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CheckoutOutcome"
+              }
+            ]
+          },
+          "registration_outcome": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RegistrationOutcome"
+              }
+            ]
+          },
+          "reply_email_outcome": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReplyOutcome"
+              }
+            ]
+          }
+        }
+      },
       "PublisherAlwaysAskNotice": {
         "type": "object",
         "description": "What a request that always asks will do, derived from the reviewed\noperation and the exact request. Its text names untrusted values and must\nbe displayed as text, never rendered as markup.",
@@ -32935,9 +32965,18 @@
         "type": "string",
         "enum": [
           "store_accepted_email_pending",
+          "store_accepted_email_matched",
+          "store_accepted_email_mismatched",
           "login_retained_store_unknown",
           "retention_refused",
           "unknown"
+        ]
+      },
+      "ReplyOutcome": {
+        "type": "string",
+        "enum": [
+          "delivered",
+          "failed"
         ]
       },
       "RequirementSource": {

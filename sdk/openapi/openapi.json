@@ -12803,10 +12803,10 @@
             }
           },
           "400": {
-            "description": "Invalid request, or x402 billing requires a wallet (`publisher_wallet_required`)"
+            "description": "Invalid request, x402 billing requires a wallet (`publisher_wallet_required`), limiting callers to own managed agents requires a SerenDB database publisher (`publisher_database_access_unsupported`), or the database reader role is missing or invalid (`publisher_database_reader_role_invalid`)"
           },
           "403": {
-            "description": "Not authorized, or changing publisher pricing requires the organization's built-in Owner or Admin role (`publisher_pricing_owner_or_admin_required`)",
+            "description": "Not authorized, changing publisher pricing requires the organization's built-in Owner or Admin role (`publisher_pricing_owner_or_admin_required`), or changing who may query a database publisher requires the organization's built-in Owner or Admin role (`publisher_database_access_owner_or_admin_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -13905,7 +13905,7 @@
           "managed-agent-templates"
         ],
         "summary": "Approve a release source",
-        "description": "A `signed_run` source admits runs of one repository and branch of a CI\nproduct. A `release_key` source returns its key once, in `release_key`.",
+        "description": "A `signed_run` source admits runs of one repository and branch of a CI\nproduct. A `release_key` source returns its key once, in `release_key`. A\n`managed_agent` source names one of the organization's released managed\nagents and may only be approved by a signed-in built-in Owner.",
         "operationId": "create_managed_agent_release_source",
         "parameters": [
           {
@@ -13941,13 +13941,13 @@
             }
           },
           "400": {
-            "description": "The request is invalid, names a retired CI product (`release_source_product_retired`), approves a first release for a template not on the source's list (`release_source_first_release_template_not_listed`), withholds files for a template not on the source's list, proposes changes for an unlisted template (`release_source_proposes_only_template_not_listed`), or marks an entry both proposes-only and withheld (`release_source_proposes_only_withheld`)"
+            "description": "The request is invalid, names a retired CI product (`release_source_product_retired`), approves a first release for a template not on the source's list (`release_source_first_release_template_not_listed`), withholds files for a template not on the source's list, proposes changes for an unlisted template (`release_source_proposes_only_template_not_listed`), marks an entry both proposes-only and withheld (`release_source_proposes_only_withheld`), names an unreleased `managed_agent` (`release_source_managed_agent_not_published`), lists `managed_agent` on its own `templates` (`release_source_managed_agent_listed`), approves management for an unlisted template (`release_source_profile_template_not_listed`), sets `new_templates_per_day` outside 1 to 1000 (`release_source_allowance_out_of_range`), omits `access_reference_template` (`release_source_access_reference_required`), names an unlisted `access_reference_template` (`release_source_access_reference_not_listed`), or names an unreleased `access_reference_template` (`release_source_access_reference_not_published`)"
           },
           "401": {
             "description": "Authentication required"
           },
           "403": {
-            "description": "The caller is not a built-in Owner or Admin of the organization (`managed_agent_release_approver_required`), used an API key (`managed_agent_release_session_required`), or a template belongs to another organization"
+            "description": "The caller is not a built-in Owner or Admin of the organization (`managed_agent_release_approver_required`), is not a built-in Owner for a managed agent source (`managed_agent_release_owner_required`), used an API key (`managed_agent_release_session_required`), or a template belongs to another organization"
           },
           "409": {
             "description": "An active source names the same repository, branch and environment (`managed_agent_release_source_exists`), or a template whose files are withheld is not listed in `files_withheld_templates` (`release_source_files_withheld_required`)"
@@ -14068,13 +14068,13 @@
             }
           },
           "400": {
-            "description": "The request is invalid, names a branch or environment for a release key, approves a first release for a template not on the source's list (`release_source_first_release_template_not_listed`), withholds files for a template not on the source's list, proposes changes for an unlisted template (`release_source_proposes_only_template_not_listed`), or marks an entry both proposes-only and withheld (`release_source_proposes_only_withheld`)"
+            "description": "The request is invalid, names a branch or environment for a release key or managed agent source, sets managed agent source settings on another kind (`release_source_settings_unsupported`), approves a first release for a template not on the source's list (`release_source_first_release_template_not_listed`), withholds files for a template not on the source's list, proposes changes for an unlisted template (`release_source_proposes_only_template_not_listed`), marks an entry both proposes-only and withheld (`release_source_proposes_only_withheld`), lists the source's managed agent on its own `templates` (`release_source_managed_agent_listed`), approves management for an unlisted template (`release_source_profile_template_not_listed`), sets `new_templates_per_day` outside 1 to 1000 (`release_source_allowance_out_of_range`), omits `access_reference_template` (`release_source_access_reference_required`), names an unlisted `access_reference_template` (`release_source_access_reference_not_listed`), or names an unreleased `access_reference_template` (`release_source_access_reference_not_published`)"
           },
           "401": {
             "description": "Authentication required"
           },
           "403": {
-            "description": "The caller is not a built-in Owner or Admin of the organization (`managed_agent_release_approver_required`), used an API key (`managed_agent_release_session_required`), or a template belongs to another organization"
+            "description": "The caller is not a built-in Owner or Admin of the organization (`managed_agent_release_approver_required`), is not a built-in Owner for a managed agent source (`managed_agent_release_owner_required`), used an API key (`managed_agent_release_session_required`), or a template belongs to another organization"
           },
           "404": {
             "description": "No active release source with this ID (`managed_agent_release_source_not_found`)"
@@ -14672,7 +14672,7 @@
             "description": "The caller is not a built-in Owner using a direct unrestricted credential of the organization (`managed_agent_profile_owner_required`)"
           },
           "409": {
-            "description": "The slug is reserved (`managed_agent_template_slug_reserved`), another template uses it as its page address (`managed_agent_template_page_slug_taken`), the slug is already taken (`managed_agent_template_slug_taken`), or the display name was used before (`managed_agent_template_name_retired`)",
+            "description": "The slug is reserved (`managed_agent_template_slug_reserved`), another template uses it as its page address (`managed_agent_template_page_slug_taken`), the slug is already taken (`managed_agent_template_slug_taken`), the display name was used before (`managed_agent_template_name_retired`), or another Employee has it (`managed_agent_template_name_in_use`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -15959,6 +15959,353 @@
           },
           "409": {
             "description": "The campaign is closing, or the key was used for a different funding"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/organizations/{organization_id}/templates/{slug}/employer-agreement": {
+      "get": {
+        "tags": [
+          "managed-agent-templates"
+        ],
+        "summary": "Read a managed agent's open Employer agreement offer and Seren's active agreement text.",
+        "operationId": "get_managed_agent_employer_agreement_offer",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "description": "Organization that publishes the managed agent",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Managed agent template slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The managed agent's open Employer agreement offer and Seren's active agreement text",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ManagedAgentEmployerAgreementOfferView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid template slug"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "An unrestricted direct Owner credential of the publishing organization is required"
+          },
+          "404": {
+            "description": "Managed agent not found"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "managed-agent-templates"
+        ],
+        "summary": "Set or replace a managed agent's Employer agreement offer. Changing the hirer's share closes the\nprevious offer and pauses selling for every existing hire of this managed agent until its hirer\naccepts the new share; orders already sent keep their share. Repeating the current share writes\nnothing and leaves existing acceptances in force.",
+        "operationId": "put_managed_agent_employer_agreement_offer",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "description": "Organization that publishes the managed agent",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Managed agent template slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetManagedAgentEmployerAgreementOffer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The managed agent's open Employer agreement offer and Seren's active agreement text",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ManagedAgentEmployerAgreementOfferView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid template slug, request body, or hirer share outside 0 to 10000 (`employer_agreement_share_invalid`)"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "An unrestricted direct Owner credential of the publishing organization is required"
+          },
+          "404": {
+            "description": "Managed agent not found"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "managed-agent-templates"
+        ],
+        "summary": "Close a managed agent's open Employer agreement offer and turn selling off for every hire of\nthis managed agent; orders already sent keep their share.",
+        "operationId": "delete_managed_agent_employer_agreement_offer",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "description": "Organization that publishes the managed agent",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Managed agent template slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Selling is off for this managed agent (`offer` is null) along with Seren's active agreement text",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ManagedAgentEmployerAgreementOfferView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid template slug"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "An unrestricted direct Owner credential of the publishing organization is required"
+          },
+          "404": {
+            "description": "Managed agent not found"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/organizations/{organization_id}/templates/{slug}/employer-agreement/acceptances": {
+      "get": {
+        "tags": [
+          "managed-agent-templates"
+        ],
+        "summary": "List anonymized hirer decision receipts for this managed agent's Employer agreement, newest\nfirst.",
+        "operationId": "list_managed_agent_employer_agreement_acceptances",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "description": "Organization that publishes the managed agent",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Managed agent template slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of rows to return, from 1 to 100. Defaults to 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Number of newest rows to skip, 0 or more. Defaults to 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Anonymized hirer decision receipts for the managed agent, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_Vec_ManagedAgentEmployerAgreementAcceptance"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid template slug or pagination query parameter"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "An unrestricted direct Owner credential of the publishing organization is required"
+          },
+          "404": {
+            "description": "Managed agent not found"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/organizations/{organization_id}/templates/{slug}/employer-agreement/history": {
+      "get": {
+        "tags": [
+          "managed-agent-templates"
+        ],
+        "summary": "List every Employer agreement offer ever set for this managed agent, newest first.",
+        "operationId": "list_managed_agent_employer_agreement_offers",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "description": "Organization that publishes the managed agent",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Managed agent template slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of rows to return, from 1 to 100. Defaults to 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Number of newest rows to skip, 0 or more. Defaults to 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Employer agreement offers of the managed agent, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_Vec_ManagedAgentEmployerAgreementOffer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid template slug or pagination query parameter"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "An unrestricted direct Owner credential of the publishing organization is required"
+          },
+          "404": {
+            "description": "Managed agent not found"
           }
         },
         "security": [
@@ -18226,6 +18573,78 @@
         ]
       }
     },
+    "/organizations/{organization_id}/templates/{slug}/model/rollout": {
+      "post": {
+        "tags": [
+          "managed-agent-templates"
+        ],
+        "summary": "Review, approve or revoke a reduction of a managed agent's private backup models.\nA decision queues the reviewed hires between tasks. It does not confirm activation.",
+        "operationId": "decide_managed_agent_model_rollout",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "description": "Publishing organization",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Template slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelRolloutRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Current review or recorded decision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ModelRolloutResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid decision"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "An unrestricted direct owner credential is required"
+          },
+          "404": {
+            "description": "Managed agent not found"
+          },
+          "409": {
+            "description": "No eligible hires or the reviewed scope changed"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/organizations/{organization_id}/templates/{slug}/owner-guidance": {
       "get": {
         "tags": [
@@ -18517,7 +18936,7 @@
             "description": "The caller is not a built-in Owner using a direct unrestricted credential of the organization, the organization does not publish the template, or the template or its profile is suspended"
           },
           "409": {
-            "description": "The name was used before (`managed_agent_template_name_retired`), the Owner's SerenBucks can't cover the $1.00 rename (`InsufficientPaymentBalance`), another template uses the page address as its page address or slug (`managed_agent_template_page_slug_taken`), or the page address is reserved (`managed_agent_template_page_slug_reserved`)",
+            "description": "The name was used before (`managed_agent_template_name_retired`), another Employee has the name (`managed_agent_template_name_in_use`), the Owner's SerenBucks can't cover the $1.00 rename (`InsufficientPaymentBalance`), another template uses the page address as its page address or slug (`managed_agent_template_page_slug_taken`), or the page address is reserved (`managed_agent_template_page_slug_reserved`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -18596,7 +19015,7 @@
             "description": "Deployment not found, or the deployment asks for a sandbox runtime class Seren doesn't offer (`runtime_class_not_found`)"
           },
           "409": {
-            "description": "Template publication conflict, including a reserved slug for a new template (`managed_agent_template_slug_reserved`), a slug another template uses as its page address (`managed_agent_template_page_slug_taken`), a publisher without a public name (`publisher_name_required`) or store address (`publisher_handle_required`, with `missing` in `details`), or a deployment model hires cannot run without an `llm_connection` choice (`publication_model_choice_required`, with `source_model` and `allowed_private_models` details)"
+            "description": "Template publication conflict, including a reserved slug for a new template (`managed_agent_template_slug_reserved`), a slug another template uses as its page address (`managed_agent_template_page_slug_taken`), a publisher without a public name (`publisher_name_required`) or store address (`publisher_handle_required`, with `missing` in `details`), a new template's name that was used before (`managed_agent_template_name_retired`) or that another Employee has (`managed_agent_template_name_in_use`), or a deployment model hires cannot run without an `llm_connection` choice (`publication_model_choice_required`, with `source_model` and `allowed_private_models` details)"
           },
           "503": {
             "description": "The release asks for purchase protection (`guarded_purchases_unavailable`) or Owner model reasoning effort (`managed_agent_template_reasoning_effort_unavailable`) that Seren doesn't offer yet"
@@ -18671,7 +19090,7 @@
             "description": "Deployment not found, or the deployment asks for a sandbox runtime class Seren doesn't offer (`runtime_class_not_found`)"
           },
           "409": {
-            "description": "Template publication conflict, including a reserved slug for a new template (`managed_agent_template_slug_reserved`), a slug another template uses as its page address (`managed_agent_template_page_slug_taken`), a publisher without a public name (`publisher_name_required`) or store address (`publisher_handle_required`, with `missing` in `details`), or a deployment model hires cannot run without an `llm_connection` choice (`publication_model_choice_required`, with `source_model` and `allowed_private_models` details)"
+            "description": "Template publication conflict, including a reserved slug for a new template (`managed_agent_template_slug_reserved`), a slug another template uses as its page address (`managed_agent_template_page_slug_taken`), a publisher without a public name (`publisher_name_required`) or store address (`publisher_handle_required`, with `missing` in `details`), a new template's name that was used before (`managed_agent_template_name_retired`) or that another Employee has (`managed_agent_template_name_in_use`), or a deployment model hires cannot run without an `llm_connection` choice (`publication_model_choice_required`, with `source_model` and `allowed_private_models` details)"
           },
           "503": {
             "description": "The release asks for purchase protection (`guarded_purchases_unavailable`) or Owner model reasoning effort (`managed_agent_template_reasoning_effort_unavailable`) that Seren doesn't offer yet"
@@ -18747,7 +19166,7 @@
             "description": "The release asks for a sandbox runtime class Seren doesn't offer (`runtime_class_not_found`)"
           },
           "409": {
-            "description": "The release from an approved release source waits for Owner or Admin approval (`managed_agent_release_held`, with `held_release_id`, `reason`, `comparison`, `changes_fingerprint` and `approve_path` in `details`), another release changed the template while this release was prepared (`managed_agent_release_base_changed`), the slug is reserved, or is kept for Seren's own organization, and no template exists there (`managed_agent_template_slug_reserved`), another template uses the slug as its page address (`managed_agent_template_page_slug_taken`), a new template's publisher has no public name (`publisher_name_required`) or store address (`publisher_handle_required`, with `missing` in `details`), the display name differs from the template's current name, which the message names (`managed_agent_template_display_name_mismatch`), a new template's name was used before (`managed_agent_template_name_retired`), the release conflicts with the template or its bundle, the rollout of a published release could not start because the current revision is unavailable or the template is suspended, or one of the template's run kinds is priced below its minimum (`run_fee_below_minimum`)"
+            "description": "The release from an approved release source waits for Owner or Admin approval (`managed_agent_release_held`, with `held_release_id`, `reason`, `comparison`, `changes_fingerprint` and `approve_path` in `details`), another release changed the template while this release was prepared (`managed_agent_release_base_changed`), the slug is reserved, or is kept for Seren's own organization, and no template exists there (`managed_agent_template_slug_reserved`), another template uses the slug as its page address (`managed_agent_template_page_slug_taken`), a new template's publisher has no public name (`publisher_name_required`) or store address (`publisher_handle_required`, with `missing` in `details`), the display name differs from the template's current name, which the message names (`managed_agent_template_display_name_mismatch`), a new template's name was used before (`managed_agent_template_name_retired`) or another Employee has it (`managed_agent_template_name_in_use`), the release conflicts with the template or its bundle, the rollout of a published release could not start because the current revision is unavailable or the template is suspended, or one of the template's run kinds is priced below its minimum (`run_fee_below_minimum`)"
           },
           "503": {
             "description": "Seren does not yet offer the requested purchase protection (`guarded_purchases_unavailable`) or Owner model reasoning effort (`managed_agent_template_reasoning_effort_unavailable`)"
@@ -29569,6 +29988,75 @@
                 "description": "1 to 100 managed agent template slugs."
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "One managed agent of this organization, whose hires act with their own runtime key. Only a signed-in built-in Owner may create it.",
+            "required": [
+              "label",
+              "managed_agent",
+              "templates",
+              "kind"
+            ],
+            "properties": {
+              "access_reference_template": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "A slug on `templates` that this organization has already released. Required with `new_templates_per_day`."
+              },
+              "first_release_approved_templates": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Managed agent template slugs on `templates` whose first release publishes without a hold."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "managed_agent"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "description": "1 to 100 characters."
+              },
+              "managed_agent": {
+                "type": "string",
+                "description": "The slug of a managed agent this organization has released. Its hires become the source."
+              },
+              "new_templates_per_day": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "1 to 1000. Requires `access_reference_template`."
+              },
+              "profile_approved_templates": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Slugs on `templates` this source may manage."
+              },
+              "proposes_only_templates": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Managed agent template slugs on `templates` whose changed releases require approval."
+              },
+              "templates": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "1 to 100 managed agent template slugs."
+              }
+            }
           }
         ],
         "description": "Approve a release source."
@@ -34520,6 +35008,54 @@
           }
         }
       },
+      "DataResponse_ManagedAgentEmployerAgreementOfferView": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "The publishing organization's open Employer agreement offer and Seren's active text.",
+            "properties": {
+              "agreement_text": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ManagedAgentEmployerAgreementTextRef",
+                    "description": "Seren's agreement text in force, or null when Seren has none."
+                  }
+                ]
+              },
+              "offer": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ManagedAgentEmployerAgreementOffer",
+                    "description": "The open offer, or null when selling is off for this managed agent."
+                  }
+                ]
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
       "DataResponse_ManagedAgentEntryResponse": {
         "type": "object",
         "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
@@ -35612,7 +36148,7 @@
                 "items": {
                   "type": "string"
                 },
-                "description": "The managed agent template slugs this pass may release; absent for an in-person release."
+                "description": "The managed agent template slugs a person named for this pass's source; absent for an in-person release."
               }
             }
           },
@@ -35649,10 +36185,19 @@
               "first_release_approved_templates",
               "files_withheld_templates",
               "proposes_only_templates",
+              "profile_approved_templates",
+              "source_added_template_count",
               "created_at",
               "updated_at"
             ],
             "properties": {
+              "access_reference_template": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The slug on `templates` whose current release every managed agent this source adds is built from; `null` exactly when `new_templates_per_day` is `null`."
+              },
               "approved_by_user_id": {
                 "type": "string",
                 "format": "uuid"
@@ -35736,9 +36281,31 @@
                 ],
                 "format": "date-time"
               },
+              "managed_agent": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The slug of the managed agent whose hires act as this source. Managed agent sources only."
+              },
+              "new_templates_per_day": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "How many new managed agent template slugs this source may add for itself each UTC day; `null` when it may add none."
+              },
               "organization_id": {
                 "type": "string",
                 "format": "uuid"
+              },
+              "profile_approved_templates": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The managed agent template slugs on `templates` that this source may manage: profile, picture, fixed task fee and listing. Managed agent sources only."
               },
               "proposes_only_templates": {
                 "type": "array",
@@ -35767,12 +36334,17 @@
                 ],
                 "format": "uuid"
               },
+              "source_added_template_count": {
+                "type": "integer",
+                "format": "int64",
+                "description": "How many slugs this source has added for itself. They are not listed in `templates`."
+              },
               "templates": {
                 "type": "array",
                 "items": {
                   "type": "string"
                 },
-                "description": "The managed agent template slugs this source may release."
+                "description": "The managed agent template slugs a person named for this source."
               },
               "updated_at": {
                 "type": "string",
@@ -37401,6 +37973,95 @@
                 "$ref": "#/components/schemas/MerchantBillingState"
               }
             }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "DataResponse_ModelRolloutResult": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "scope",
+                  "status"
+                ],
+                "properties": {
+                  "scope": {
+                    "$ref": "#/components/schemas/ModelRolloutScope"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "review"
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "decision_id",
+                  "affected_count",
+                  "reused",
+                  "status"
+                ],
+                "properties": {
+                  "affected_count": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "decision_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "reused": {
+                    "type": "boolean"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "recorded"
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "decision_id",
+                  "status"
+                ],
+                "properties": {
+                  "decision_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "revoked"
+                    ]
+                  }
+                }
+              }
+            ]
           },
           "pagination": {
             "oneOf": [
@@ -41473,6 +42134,17 @@
                 "type": "string",
                 "format": "date-time"
               },
+              "database_access": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PublisherDatabaseAccess",
+                    "description": "The saved caller rule of a database publisher. Absent when none was ever saved."
+                  }
+                ]
+              },
               "database_config": {
                 "description": "Provider config (sensitive fields redacted)"
               },
@@ -44693,6 +45365,144 @@
           }
         }
       },
+      "DataResponse_Vec_ManagedAgentEmployerAgreementAcceptance": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "One anonymized hirer decision receipt for a managed agent's Employer agreement.",
+              "required": [
+                "receipt_id",
+                "employer",
+                "decision",
+                "decided_at",
+                "agreement_label",
+                "hirer_share_basis_points",
+                "offer_id",
+                "in_force"
+              ],
+              "properties": {
+                "agreement_label": {
+                  "type": "string"
+                },
+                "decided_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "decision": {
+                  "$ref": "#/components/schemas/EmployerAgreementDecision"
+                },
+                "employer": {
+                  "type": "string",
+                  "description": "`Your organization` for a hire inside the publishing organization, otherwise `Employer` and\nthe hire's label number (or `Employer` when the hire has no label yet)."
+                },
+                "hirer_share_basis_points": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "The hirer's share recorded on this decision, in basis points (6000 = 60%)."
+                },
+                "in_force": {
+                  "type": "boolean",
+                  "description": "True when this decision is its hire's newest decision, is `accepted`, and its offer is still\nopen for the current publishing organization."
+                },
+                "offer_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "receipt_id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "DataResponse_Vec_ManagedAgentEmployerAgreementOffer": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "One Employer agreement offer set by a managed agent's publishing organization.",
+              "required": [
+                "offer_id",
+                "hirer_share_basis_points",
+                "set_at",
+                "set_by_user_id"
+              ],
+              "properties": {
+                "closed_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Set on history rows only, when the offer was replaced or removed."
+                },
+                "hirer_share_basis_points": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "The hirer's share of what the publishing organization and the hirer split, in basis points (6000 = 60%)."
+                },
+                "offer_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "set_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "set_by_release_source_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "The release source that set it; absent when a signed-in person did."
+                },
+                "set_by_user_id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
       "DataResponse_Vec_ManagedAgentEmployerContact": {
         "type": "object",
         "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
@@ -44876,10 +45686,19 @@
                 "first_release_approved_templates",
                 "files_withheld_templates",
                 "proposes_only_templates",
+                "profile_approved_templates",
+                "source_added_template_count",
                 "created_at",
                 "updated_at"
               ],
               "properties": {
+                "access_reference_template": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The slug on `templates` whose current release every managed agent this source adds is built from; `null` exactly when `new_templates_per_day` is `null`."
+                },
                 "approved_by_user_id": {
                   "type": "string",
                   "format": "uuid"
@@ -44963,9 +45782,31 @@
                   ],
                   "format": "date-time"
                 },
+                "managed_agent": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The slug of the managed agent whose hires act as this source. Managed agent sources only."
+                },
+                "new_templates_per_day": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32",
+                  "description": "How many new managed agent template slugs this source may add for itself each UTC day; `null` when it may add none."
+                },
                 "organization_id": {
                   "type": "string",
                   "format": "uuid"
+                },
+                "profile_approved_templates": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The managed agent template slugs on `templates` that this source may manage: profile, picture, fixed task fee and listing. Managed agent sources only."
                 },
                 "proposes_only_templates": {
                   "type": "array",
@@ -44994,12 +45835,17 @@
                   ],
                   "format": "uuid"
                 },
+                "source_added_template_count": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "How many slugs this source has added for itself. They are not listed in `templates`."
+                },
                 "templates": {
                   "type": "array",
                   "items": {
                     "type": "string"
                   },
-                  "description": "The managed agent template slugs this source may release."
+                  "description": "The managed agent template slugs a person named for this source."
                 },
                 "updated_at": {
                   "type": "string",
@@ -47369,6 +48215,17 @@
                   "type": "string",
                   "format": "date-time"
                 },
+                "database_access": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PublisherDatabaseAccess",
+                      "description": "The saved caller rule of a database publisher. Absent when none was ever saved."
+                    }
+                  ]
+                },
                 "database_config": {
                   "description": "Provider config (sensitive fields redacted)"
                 },
@@ -49676,6 +50533,14 @@
             "format": "uuid"
           }
         }
+      },
+      "EmployerAgreementDecision": {
+        "type": "string",
+        "description": "Decision recorded by a hirer on a managed agent's Employer agreement offer.",
+        "enum": [
+          "accepted",
+          "rejected"
+        ]
       },
       "EmployerModelSpend": {
         "type": "object",
@@ -52315,7 +53180,9 @@
           "withdrawable_atomic",
           "promotional_earned_atomic",
           "promotional_available_atomic",
-          "held_atomic"
+          "held_atomic",
+          "sale_record_earned_atomic",
+          "sale_record_held_atomic"
         ],
         "properties": {
           "available_atomic": {
@@ -52326,7 +53193,7 @@
           },
           "earned_atomic": {
             "type": "string",
-            "description": "Owner shares of every settled task and order fee charge, and the organization's shares\nof add-on sales that weren't refunded. Reserved, held, and released fees earn nothing.",
+            "description": "Owner shares of every settled task and order fee charge, the organization's shares\nof add-on sales that weren't refunded, and its shares of settled bank transfer payments\nfor sale records. Reserved, held, and released fees earn nothing.",
             "example": "490000",
             "pattern": "^(0|-?[1-9][0-9]*)$"
           },
@@ -52357,6 +53224,16 @@
             "description": "Owner shares funded by promotional credit, including collected or expired shares.",
             "pattern": "^(0|-?[1-9][0-9]*)$"
           },
+          "sale_record_earned_atomic": {
+            "type": "string",
+            "description": "The organization's shares of settled bank transfer payments for sale records, as hirer,\nas Owner, or both, after take-backs. Included in `earned_atomic`.",
+            "pattern": "^(0|-?[1-9][0-9]*)$"
+          },
+          "sale_record_held_atomic": {
+            "type": "string",
+            "description": "The part of `sale_record_earned_atomic` that can't be collected until 5 days after its\nbank transfer arrived. Not included in `held_atomic`.",
+            "pattern": "^(0|-?[1-9][0-9]*)$"
+          },
           "taken_as_credit_atomic": {
             "type": "string",
             "example": "490000",
@@ -52366,6 +53243,143 @@
             "type": "string",
             "description": "Available earnings funded by purchased credit that may be paid as USDC.",
             "pattern": "^(0|-?[1-9][0-9]*)$"
+          }
+        }
+      },
+      "ManagedAgentEmployerAgreementAcceptance": {
+        "type": "object",
+        "description": "One anonymized hirer decision receipt for a managed agent's Employer agreement.",
+        "required": [
+          "receipt_id",
+          "employer",
+          "decision",
+          "decided_at",
+          "agreement_label",
+          "hirer_share_basis_points",
+          "offer_id",
+          "in_force"
+        ],
+        "properties": {
+          "agreement_label": {
+            "type": "string"
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/EmployerAgreementDecision"
+          },
+          "employer": {
+            "type": "string",
+            "description": "`Your organization` for a hire inside the publishing organization, otherwise `Employer` and\nthe hire's label number (or `Employer` when the hire has no label yet)."
+          },
+          "hirer_share_basis_points": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The hirer's share recorded on this decision, in basis points (6000 = 60%)."
+          },
+          "in_force": {
+            "type": "boolean",
+            "description": "True when this decision is its hire's newest decision, is `accepted`, and its offer is still\nopen for the current publishing organization."
+          },
+          "offer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receipt_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ManagedAgentEmployerAgreementOffer": {
+        "type": "object",
+        "description": "One Employer agreement offer set by a managed agent's publishing organization.",
+        "required": [
+          "offer_id",
+          "hirer_share_basis_points",
+          "set_at",
+          "set_by_user_id"
+        ],
+        "properties": {
+          "closed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Set on history rows only, when the offer was replaced or removed."
+          },
+          "hirer_share_basis_points": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The hirer's share of what the publishing organization and the hirer split, in basis points (6000 = 60%)."
+          },
+          "offer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "set_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "set_by_release_source_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The release source that set it; absent when a signed-in person did."
+          },
+          "set_by_user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ManagedAgentEmployerAgreementOfferView": {
+        "type": "object",
+        "description": "The publishing organization's open Employer agreement offer and Seren's active text.",
+        "properties": {
+          "agreement_text": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ManagedAgentEmployerAgreementTextRef",
+                "description": "Seren's agreement text in force, or null when Seren has none."
+              }
+            ]
+          },
+          "offer": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ManagedAgentEmployerAgreementOffer",
+                "description": "The open offer, or null when selling is off for this managed agent."
+              }
+            ]
+          }
+        }
+      },
+      "ManagedAgentEmployerAgreementTextRef": {
+        "type": "object",
+        "description": "Reference to Seren's Employer agreement text currently in force.",
+        "required": [
+          "text_id",
+          "label"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "text_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -53744,7 +54758,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The managed agent template slugs this pass may release; absent for an in-person release."
+            "description": "The managed agent template slugs a person named for this pass's source; absent for an in-person release."
           }
         }
       },
@@ -53761,10 +54775,19 @@
           "first_release_approved_templates",
           "files_withheld_templates",
           "proposes_only_templates",
+          "profile_approved_templates",
+          "source_added_template_count",
           "created_at",
           "updated_at"
         ],
         "properties": {
+          "access_reference_template": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The slug on `templates` whose current release every managed agent this source adds is built from; `null` exactly when `new_templates_per_day` is `null`."
+          },
           "approved_by_user_id": {
             "type": "string",
             "format": "uuid"
@@ -53848,9 +54871,31 @@
             ],
             "format": "date-time"
           },
+          "managed_agent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The slug of the managed agent whose hires act as this source. Managed agent sources only."
+          },
+          "new_templates_per_day": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many new managed agent template slugs this source may add for itself each UTC day; `null` when it may add none."
+          },
           "organization_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "profile_approved_templates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The managed agent template slugs on `templates` that this source may manage: profile, picture, fixed task fee and listing. Managed agent sources only."
           },
           "proposes_only_templates": {
             "type": "array",
@@ -53879,12 +54924,17 @@
             ],
             "format": "uuid"
           },
+          "source_added_template_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many slugs this source has added for itself. They are not listed in `templates`."
+          },
           "templates": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "The managed agent template slugs this source may release."
+            "description": "The managed agent template slugs a person named for this source."
           },
           "updated_at": {
             "type": "string",
@@ -54245,7 +55295,7 @@
         "items": {
           "$ref": "#/components/schemas/ManagedAgentRunKind"
         },
-        "description": "A release's run kinds. Every trigger maps to exactly one kind."
+        "description": "A release's run kinds. Every required trigger maps to exactly one kind; `peer_request` maps to at most one."
       },
       "ManagedAgentRunMeasuredCost": {
         "type": "object",
@@ -54422,7 +55472,8 @@
           "schedule",
           "chat",
           "webhook",
-          "api"
+          "api",
+          "peer_request"
         ]
       },
       "ManagedAgentSecretFieldRequirement": {
@@ -57595,6 +58646,210 @@
           "reasoning"
         ]
       },
+      "ModelRolloutRequest": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Review eligible hires and the exact private model selection.",
+            "required": [
+              "base_revision",
+              "target_revision",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "review"
+                ]
+              },
+              "base_revision": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "target_revision": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Submit the unchanged review from the signed-in owner.",
+            "required": [
+              "scope",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "approve"
+                ]
+              },
+              "scope": {
+                "$ref": "#/components/schemas/ModelRolloutScope"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Prevent further installs under this decision.",
+            "required": [
+              "decision_id",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "revoke"
+                ]
+              },
+              "decision_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          }
+        ]
+      },
+      "ModelRolloutResult": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "scope",
+              "status"
+            ],
+            "properties": {
+              "scope": {
+                "$ref": "#/components/schemas/ModelRolloutScope"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "review"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "decision_id",
+              "affected_count",
+              "reused",
+              "status"
+            ],
+            "properties": {
+              "affected_count": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "decision_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "reused": {
+                "type": "boolean"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "recorded"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "decision_id",
+              "status"
+            ],
+            "properties": {
+              "decision_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "revoked"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "ModelRolloutScope": {
+        "type": "object",
+        "required": [
+          "decision_id",
+          "organization_id",
+          "actor_id",
+          "template_id",
+          "base_revision",
+          "target_revision",
+          "before_models",
+          "after_models",
+          "affected_count",
+          "deployment_ids"
+        ],
+        "properties": {
+          "actor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "affected_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "after_models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The same primary and a shorter list of backups."
+          },
+          "base_revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "before_models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Primary private model, then backups in order."
+          },
+          "decision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "deployment_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target_revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "template_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
       "ModelRoutesResponse": {
         "type": "object",
         "description": "Live publisher model routes and the platform caller price multiplier.",
@@ -60638,6 +61893,17 @@
                   "type": "string",
                   "format": "date-time"
                 },
+                "database_access": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PublisherDatabaseAccess",
+                      "description": "The saved caller rule of a database publisher. Absent when none was ever saved."
+                    }
+                  ]
+                },
                 "database_config": {
                   "description": "Provider config (sensitive fields redacted)"
                 },
@@ -63301,6 +64567,34 @@
           }
         }
       },
+      "PublisherDatabaseAccess": {
+        "type": "object",
+        "description": "The caller rule of a database publisher.",
+        "required": [
+          "callers"
+        ],
+        "properties": {
+          "callers": {
+            "$ref": "#/components/schemas/PublisherDatabaseCallers"
+          },
+          "reader_role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The database role queries run as when callers is own_managed_agents."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PublisherDatabaseCallers": {
+        "type": "string",
+        "description": "Who may query a database publisher.",
+        "enum": [
+          "everyone",
+          "own_managed_agents"
+        ]
+      },
       "PublisherEarningsResponse": {
         "type": "object",
         "description": "Publisher earnings summary response (per asset).",
@@ -64217,6 +65511,17 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "database_access": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PublisherDatabaseAccess",
+                "description": "The saved caller rule of a database publisher. Absent when none was ever saved."
+              }
+            ]
           },
           "database_config": {
             "description": "Provider config (sensitive fields redacted)"
@@ -65728,7 +67033,8 @@
         "description": "How a release source proves a release.",
         "enum": [
           "signed_run",
-          "release_key"
+          "release_key",
+          "managed_agent"
         ]
       },
       "RemoveRecoveryEmailRequest": {
@@ -67544,6 +68850,23 @@
           "wallet_address": {
             "type": "string",
             "description": "A `0x` address that receives USDC."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetManagedAgentEmployerAgreementOffer": {
+        "type": "object",
+        "description": "Request body to set or replace a managed agent's Employer agreement offer.",
+        "required": [
+          "hirer_share_basis_points"
+        ],
+        "properties": {
+          "hirer_share_basis_points": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The hirer's share of what the publishing organization and the hirer split, in whole basis points from 0 to 10000 (6000 = 60%).",
+            "maximum": 10000,
+            "minimum": 0
           }
         },
         "additionalProperties": false
@@ -70181,6 +71504,13 @@
         "type": "object",
         "description": "Change a release source. Omitted fields keep their values.",
         "properties": {
+          "access_reference_template": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Managed agent sources only. A slug on `templates` that this organization has already released."
+          },
           "branch": {
             "type": [
               "string",
@@ -70220,6 +71550,24 @@
               "string",
               "null"
             ]
+          },
+          "new_templates_per_day": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Managed agent sources only; `null` removes the allowance and the reference."
+          },
+          "profile_approved_templates": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Replaces the managed agent template slugs on `templates` that this source may manage. Managed agent sources only."
           },
           "proposes_only_templates": {
             "type": [
@@ -71111,6 +72459,17 @@
               {
                 "$ref": "#/components/schemas/ComputeType",
                 "description": "Compute type when publisher_category = compute"
+              }
+            ]
+          },
+          "database_access": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PublisherDatabaseAccess",
+                "description": "Who may query this database publisher. Omit to keep the current rule."
               }
             ]
           },

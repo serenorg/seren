@@ -122,6 +122,28 @@ impl JsonSchema for TimestampSchema {
     }
 }
 
+/// JSON Schema for a Jiff civil date.
+#[doc(hidden)]
+pub struct DateSchema;
+
+impl JsonSchema for DateSchema {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Date".into()
+    }
+
+    fn schema_id() -> std::borrow::Cow<'static, str> {
+        "jiff::civil::Date".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({ "type": "string", "format": "date" })
+    }
+}
+
 #[cfg(test)]
 #[allow(dead_code)]
 mod storage_gateway_fixtures;
@@ -3766,6 +3788,8 @@ mod tests {
             "files_withheld_templates": [],
             "proposes_only_templates": [],
             "first_release_approved_templates": [],
+            "profile_approved_templates": [],
+            "source_added_template_count": 0,
             "ci_product": "github_actions",
             "issuer": "https://token.actions.githubusercontent.com",
             "repository": "example/employees",
@@ -3785,6 +3809,8 @@ mod tests {
             "files_withheld_templates": [],
             "proposes_only_templates": [],
             "first_release_approved_templates": [],
+            "profile_approved_templates": [],
+            "source_added_template_count": 0,
             "key_prefix": "serenrk_0123",
             "expires_at": expires_at,
             "templates": ["analyst"],
