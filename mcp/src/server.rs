@@ -2046,6 +2046,12 @@ pub struct UpdatePublisherParams {
     /// Omit to keep the current setting.
     #[serde(default)]
     pub forward_caller_identity: Option<bool>,
+    /// Who may query this database publisher. callers is `everyone` (any caller Seren admits) or
+    /// `own_managed_agents` (only hires of managed agents published by the publisher's own
+    /// organization; their queries run as the database role named in reader_role, which is then required).
+    /// Only for a publisher whose database is a SerenDB database. Omit to keep the current setting.
+    #[serde(default)]
+    pub database_access: Option<seren::PublisherDatabaseAccess>,
     /// Default headers included in upstream requests
     #[serde(default)]
     pub upstream_headers: Option<HashMap<String, String>>,
@@ -7004,6 +7010,32 @@ fn ensure_forward_caller_identity_saved(
             seren::FORWARD_CALLER_IDENTITY_UNCONFIRMED,
             None,
         ));
+    }
+    Ok(())
+}
+
+const DATABASE_ACCESS_UNCONFIRMED: &str = "This Seren server did not confirm database_access; the publisher's database access setting is not confirmed. Inspect the publisher before retrying.";
+
+/// Fails a publisher update that sent `database_access` when the response doesn't carry
+/// the same setting, as an older Seren server ignores the field.
+fn ensure_database_access_saved(
+    requested: Option<&seren::PublisherDatabaseAccess>,
+    response: &serde_json::Value,
+) -> Result<(), McpError> {
+    let Some(requested) = requested else {
+        return Ok(());
+    };
+    let sent = serde_json::to_value(requested)
+        .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+    let saved = response.pointer("/data/database_access");
+    let same = |key: &str| {
+        sent.get(key).filter(|value| !value.is_null())
+            == saved
+                .and_then(|saved| saved.get(key))
+                .filter(|value| !value.is_null())
+    };
+    if !(same("callers") && same("reader_role")) {
+        return Err(McpError::internal_error(DATABASE_ACCESS_UNCONFIRMED, None));
     }
     Ok(())
 }
@@ -16297,7 +16329,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Update an existing publisher's details. Supports both API key and OAuth authentication. Only fields provided will be updated, except endpoints: sending endpoints replaces the publisher's whole endpoint list, so re-send every row with all of its fields, or the fields you leave out are cleared. A row's request_body and required_headers are part of the publisher's credential review, so changing them means the review must be done again. Set forward_caller_identity to send opaque organization and user identifiers in X-Seren-Caller-Organization-Id and X-Seren-Caller-User-Id. The organization identifier is scoped to publisher and authenticated organization; the user identifier is scoped to publisher, authenticated organization and authenticated user. Neither value is a raw Seren account ID. Each endpoint may set operation_kind (read or mutation); mark a search or other read-only POST as read so hired Employees can call it without an approval. When two endpoints share a method and path, give each its own operation_id and a shared required query parameter with distinct examples, or Core refuses the catalog.",
+        description = "Update an existing publisher's details. Supports both API key and OAuth authentication. Only fields provided will be updated, except endpoints: sending endpoints replaces the publisher's whole endpoint list, so re-send every row with all of its fields, or the fields you leave out are cleared. A row's request_body and required_headers are part of the publisher's credential review, so changing them means the review must be done again. Set forward_caller_identity to send opaque organization and user identifiers in X-Seren-Caller-Organization-Id and X-Seren-Caller-User-Id. The organization identifier is scoped to publisher and authenticated organization; the user identifier is scoped to publisher, authenticated organization and authenticated user. Neither value is a raw Seren account ID. Each endpoint may set operation_kind (read or mutation); mark a search or other read-only POST as read so hired Employees can call it without an approval. When two endpoints share a method and path, give each its own operation_id and a shared required query parameter with distinct examples, or Core refuses the catalog. database_access is the publisher's database access setting, for a publisher whose database is a SerenDB database: callers is everyone or own_managed_agents, and own_managed_agents needs reader_role, the database role queries then run as. Omit it to keep the current setting; it cannot be set by create_publisher. Only the organization's Owner or an Admin can change it. Seren refuses with publisher_database_access_owner_or_admin_required, publisher_database_access_unsupported or publisher_database_reader_role_invalid; report those refusals as they are.",
         annotations(read_only_hint = false, open_world_hint = false)
     )]
     async fn update_publisher(
@@ -16340,6 +16372,7 @@ API endpoint: {endpoint}",
             passthrough_header_rewrite,
             passthrough_header_value_format,
             forward_caller_identity,
+            database_access,
             upstream_headers,
             auth_type,
             oauth2_token_url,
@@ -16522,6 +16555,7 @@ API endpoint: {endpoint}",
                 .transpose()
                 .map_err(|e| McpError::invalid_params(e.to_string(), None))?,
             forward_caller_identity,
+            database_access: database_access.clone(),
             resource_id_response_path: None,
             resource_id_url_pattern: None,
             upstream_cost_response_path,
@@ -16569,6 +16603,7 @@ API endpoint: {endpoint}",
             .execute_api_json(&extensions, reqwest::Method::PUT, url, Some(&body))
             .await?;
         ensure_forward_caller_identity_saved(forward_caller_identity, &result)?;
+        ensure_database_access_saved(database_access.as_ref(), &result)?;
 
         Ok(CallToolResult::success(vec![json_content(&result)?]))
     }
@@ -31604,6 +31639,8 @@ pub(crate) mod tests {
             "files_withheld_templates": [],
             "proposes_only_templates": [],
             "first_release_approved_templates": [],
+            "profile_approved_templates": [],
+            "source_added_template_count": 0,
             "ci_product": "github_actions",
             "issuer": "https://token.actions.githubusercontent.com",
             "repository": "example/employees",
@@ -39300,6 +39337,68 @@ pub(crate) mod tests {
                 .expect_err("an update that drops the setting is not a success");
             assert_eq!(error.message, seren::FORWARD_CALLER_IDENTITY_UNCONFIRMED);
         }
+    }
+
+    #[tokio::test]
+    async fn update_publisher_sends_database_access_and_requires_it_confirmed() {
+        use wiremock::ResponseTemplate;
+
+        let organization_id = Uuid::from_u128(0x7401);
+        let publisher_id = Uuid::from_u128(0x7402);
+        let route = format!("/organizations/{organization_id}/publishers/{publisher_id}");
+        let access = serde_json::json!({
+            "callers": "own_managed_agents",
+            "reader_role": "publisher_reader"
+        });
+        let params = |database_access: Option<&serde_json::Value>| {
+            let mut params = serde_json::json!({
+                "organization_id": organization_id,
+                "publisher_id": publisher_id,
+                "description": "Keeps a watchlist for each hirer."
+            });
+            if let Some(value) = database_access {
+                params["database_access"] = value.clone();
+            }
+            Parameters::<UpdatePublisherParams>(
+                serde_json::from_value(params).expect("update_publisher params"),
+            )
+        };
+        let response = |database_access: Option<&serde_json::Value>| {
+            let mut response = caller_identity_publisher_response(publisher_id, None);
+            if let Some(value) = database_access {
+                response["data"]["database_access"] = value.clone();
+            }
+            ResponseTemplate::new(200).set_body_json(response)
+        };
+
+        // (a) The setting is sent and the answer confirms it.
+        let proxy = publisher_write_server("PUT", &route, response(Some(&access))).await;
+        let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+        server
+            .update_publisher(params(Some(&access)), extensions_with_headers(&[]))
+            .await
+            .expect("the confirmed setting is a success");
+        let body = only_request_body(&proxy).await;
+        assert_eq!(body["database_access"], access);
+
+        // (b) Omitted, the request leaves the key out.
+        let proxy = publisher_write_server("PUT", &route, response(None)).await;
+        let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+        server
+            .update_publisher(params(None), extensions_with_headers(&[]))
+            .await
+            .expect("an update without the setting is a success");
+        let body = only_request_body(&proxy).await;
+        assert!(body.get("database_access").is_none(), "sent {body}");
+
+        // (c) An answer that drops the setting is not a success.
+        let proxy = publisher_write_server("PUT", &route, response(None)).await;
+        let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+        let error = server
+            .update_publisher(params(Some(&access)), extensions_with_headers(&[]))
+            .await
+            .expect_err("an unconfirmed setting is not a success");
+        assert_eq!(error.message, DATABASE_ACCESS_UNCONFIRMED);
     }
 
     fn publisher_params_with<T: serde::de::DeserializeOwned>(

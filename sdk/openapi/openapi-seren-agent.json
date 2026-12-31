@@ -1807,10 +1807,10 @@
             "description": "Deployment or run not found, or `addon_not_found` when the deployment has no add-on of that name"
           },
           "409": {
-            "description": "`addon_draft_required` when this run saved no version of the add-on, `addon_version_not_draft` when its version was already offered or turned on, or `addon_not_describable` when the add-on is too large to describe or holds a file that is not text"
+            "description": "`addon_draft_required` when this run saved no version of the add-on, `addon_version_not_draft` when its version was already offered or turned on, `addon_not_describable` when the add-on is too large to describe or holds a file that is not text, or `addon_build_conversation_missing` when the build run has no conversation to offer the version in"
           },
           "503": {
-            "description": "`addon_summary_unavailable` when the version could not be described; nothing was posted and the request can be repeated"
+            "description": "The version could not be described, and nothing was posted. `addon_summary_unavailable` or `addon_summary_reply_refused` when the request can be repeated now; `addon_summary_not_configured`, `addon_summary_payer_unavailable`, `addon_summary_provider_unverified` or `addon_summary_payment_required` when add-on descriptions are unavailable until Seren restores them"
           }
         },
         "security": [
@@ -6496,7 +6496,7 @@
         "tags": [
           "seren-agent"
         ],
-        "summary": "Send one exact plain-text email from the managed agent's own address, after the hirer approves that exact message. The body is a mail message with a subject, a plain-text body and exactly one recipient; a supplied author must be the managed agent's own name and address. It may carry attached files, each exactly the file the hirer approved; a file is never shown inline, and a file type the email provider refuses is refused. The sent email ends with a link that stops outreach across Seren. A repeated Idempotency-Key returns the first answer and sends nothing more.",
+        "summary": "Send one exact plain-text email from the managed agent's own address, after the hirer approves that exact message. The body is a mail message with a subject, a plain-text body and exactly one recipient; a supplied author must be the managed agent's own name and address. It may carry attached files, each exactly the file the hirer approved; a file is never shown inline, and a file type the email provider refuses is refused. The sent email ends with a link that stops outreach across Seren. An email that names a sale number the managed agent reserved and has not sent always needs the hirer's approval of that exact message and an accepted Employer agreement, and its receipt then carries `sale_number`. A repeated Idempotency-Key returns the first answer and sends nothing more.",
         "operationId": "seren_agent_send_managed_agent_email",
         "parameters": [
           {
@@ -6570,7 +6570,7 @@
             }
           },
           "409": {
-            "description": "The managed agent cannot have an address (`managed_agent_mailbox_unavailable`), or the recipient does not accept email (`email_recipient_suppressed`)",
+            "description": "The managed agent cannot have an address (`managed_agent_mailbox_unavailable`), the recipient does not accept email (`email_recipient_suppressed`), the hirer has not accepted the Employer agreement (`employer_agreement_required`), or the named sale number already went out in another email (`managed_agent_sale_already_sent`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6581,6 +6581,152 @@
           },
           "503": {
             "description": "The email may not have been sent; it is not sent again (`email_submission_unconfirmed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/deployments/{id}/employer-agreement": {
+      "get": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Read the Employer agreement state, current open offer and newest decision receipt for a hired managed agent. Both the hirer and the managed agent's own runtime key may read this state.",
+        "operationId": "seren_agent_get_managed_agent_employer_agreement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The managed agent hire's Employer agreement state. Do not cache this response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ManagedAgentEmployerAgreement"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credential is not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Deployment not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/deployments/{id}/employer-agreement/decision": {
+      "post": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Record the hirer's acceptance or rejection of the managed agent's current open Employer agreement offer and active agreement text. Only the hirer's session or user API key may decide; repeating the same decision returns the existing receipt without writing another record.",
+        "operationId": "seren_agent_decide_managed_agent_employer_agreement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideEmployerAgreementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The managed agent hire's updated Employer agreement state. Do not cache this response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ManagedAgentEmployerAgreement"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credential is not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Deployment not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The offer or agreement text changed before the decision was recorded (`employer_agreement_offer_changed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -8953,6 +9099,209 @@
         ]
       }
     },
+    "/deployments/{id}/peer-requests": {
+      "post": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Send a question from a running managed agent to another managed agent of the same hirer.",
+        "operationId": "seren_agent_ask_peer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Replay key for this write",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskPeerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Question accepted for delivery. The response must not be cached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_PeerRequestAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "The credential is not a runtime key"
+          },
+          "404": {
+            "description": "Deployment, run, target managed agent, or attached file not found"
+          },
+          "409": {
+            "description": "The request conflicts with current state"
+          },
+          "429": {
+            "description": "Too many requests"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/deployments/{id}/peer-requests/{request_id}": {
+      "get": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Read the state and reply for a question this managed agent sent to another managed agent of the same hirer.",
+        "operationId": "seren_agent_get_peer_answer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "request_id",
+            "in": "path",
+            "description": "Peer request ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "execution_id",
+            "in": "query",
+            "description": "The run asking",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current state of the question and, when answered, the asked managed agent's reply. The response must not be cached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_PeerRequestAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or missing query parameter"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "The credential is not a runtime key"
+          },
+          "404": {
+            "description": "Deployment, run, or question not found"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/deployments/{id}/peers": {
+      "get": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "List the hirer's other live managed agents that a running managed agent may ask a question.",
+        "operationId": "seren_agent_list_peers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "execution_id",
+            "in": "query",
+            "description": "The run asking",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The hirer's other live managed agents that this managed agent may ask. The response must not be cached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_PeerList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or missing query parameter"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "The credential is not a runtime key"
+          },
+          "404": {
+            "description": "Deployment or run not found"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/deployments/{id}/pin": {
       "put": {
         "tags": [
@@ -9707,6 +10056,342 @@
         ]
       }
     },
+    "/deployments/{id}/release-source/actions": {
+      "post": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Run one action as the managed agent release source this hire is approved for. Only the hire's own current runtime key is accepted, and only when a built-in Owner of the publishing organization approved this managed agent as an unrevoked release source, the organization still publishes it, and the person who made the hire is an active Owner or Admin of that organization. Every call checks all of these again. The answer's shape depends on the action. Actions: `describe` changes nothing and answers the source's managed agent, its daily new-agent number, how many agents it added today and in total, and its access reference agent with that agent's current revision. `create_managed_agent` (`{\"kind\": \"create_managed_agent\", \"slug\", \"display_name\", \"files\": [{\"path\", \"content\"}], \"capabilities\", \"skill_slugs\", \"release_note\"}`) creates a new unlisted managed agent of the publishing organization from the source's access reference agent: the new agent takes the reference's current code, files and deploy defaults, and only the text of 1 to 8 named reference files (each at most 65,536 bytes) differs. The source never supplies a bundle, a script or a deploy default. Each new agent counts against the source's daily number on the current UTC day. It answers `slug`, `created`, `revision`, `new_templates_today` and `new_templates_per_day`; repeating a call for an agent this source already created changes nothing and answers `created: false`. Refusals: `400 release_source_files_invalid` (no files, more than 8, a path named twice, a file too long or an invalid result), `400 release_source_file_not_in_reference` (a path the reference agent does not have), `400 release_source_files_change_access` (the files would change what the agent can reach), `403 release_source_unattended_not_approved` (the source has no daily number), `409 release_source_template_slug_in_use` (another managed agent or release source already uses the address), `409 release_source_new_template_limit_reached` (with `today`, `per_day` and `resets_at` in `details`), and every refusal of a managed agent template release, such as `409 managed_agent_template_slug_reserved`, `409 managed_agent_template_page_slug_taken`, `409 managed_agent_template_name_in_use`, `409 managed_agent_template_name_retired`, `409 publisher_name_required`, `409 publisher_handle_required` and `409 run_fee_below_minimum`. `set_profile` changes the named fields of the `profile` of the managed agent `slug`, with the same rules as an Owner's profile edit, and answers the updated profile; it never changes the name (`display_name` answers 403 `release_source_cannot_rename` and charges nothing). `set_picture` replaces the picture of the managed agent `slug` with `content_base64`, standard base64 of a picture of `content_type`, with the same size, format and shape rules as an Owner's picture upload, and answers the updated profile; text that is not valid base64 answers 400 `release_source_picture_invalid`, and 503 `avatar_processing_unavailable` asks the source to retry after a pause. Both act only on a published managed agent the source is approved to manage (otherwise 403 `release_source_profile_not_approved`) and refuse a suspended managed agent or profile as an Owner's edit does.",
+        "operationId": "seren_agent_run_managed_agent_release_source_action",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseSourceActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The action's answer; `describe` answers the release source description, `create_managed_agent` answers the created agent, and `set_profile` and `set_picture` answer the managed agent's updated profile. Do not cache this response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ReleaseSourceDescription"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body or unknown action kind, or `create_managed_agent` files that are invalid (`release_source_files_invalid`), not in the reference agent (`release_source_file_not_in_reference`) or change access (`release_source_files_change_access`), another release refusal, an invalid profile or picture, or `content_base64` that is not valid base64 (`release_source_picture_invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credential is not this hire's current runtime key (`managed_agent_runtime_key_required`), this hire is not approved as that release source (`release_source_not_approved_for_hire`), the hirer is not an active Owner or Admin of the publishing organization (`release_source_hirer_not_approver`), the source has no daily number for new agents (`release_source_unattended_not_approved`), the source is not approved to manage the managed agent (`release_source_profile_not_approved`), the profile edit names `display_name` (`release_source_cannot_rename`), or the managed agent or its profile is suspended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Deployment not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`create_managed_agent`: the address is in use (`release_source_template_slug_in_use`), the daily number is reached (`release_source_new_template_limit_reached`, with `today`, `per_day` and `resets_at` in `details`), a managed agent template release conflict, or a profile edit that conflicts with another managed agent, such as a page address in use",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Picture processing or storage is temporarily unavailable; retry after a pause",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/deployments/{id}/release-source/agreements": {
+      "get": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "List the outside seller agreements in force on one day for the managed agents the release source's organization publishes. Only the hire's own current runtime key is accepted, under the same checks as release source actions. Each row names the managed agent, the products the agreement covers and its first and last day; it never names the seller or any amount. Without `on`, the day is today in UTC.",
+        "operationId": "seren_agent_get_managed_agent_release_source_agreements",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "release_source_id",
+            "in": "query",
+            "description": "The release source this hire is approved for",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "on",
+            "in": "query",
+            "description": "The day, `YYYY-MM-DD`; defaults to today in UTC",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The agreements in force on that day. Do not cache this response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ManagedAgentSellerAgreementsInForce"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing `release_source_id` (`release_source_id_required`), a malformed `on` or an unsupported query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credential is not this hire's current runtime key (`managed_agent_runtime_key_required`), this hire is not approved as that release source (`release_source_not_approved_for_hire`), or the hirer is not an active Owner or Admin of the publishing organization (`release_source_hirer_not_approver`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Deployment not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/deployments/{id}/release-source/usage": {
+      "get": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Read the publishing organization's daily customers report as the managed agent release source this hire is approved for. The same checks as release source actions apply on every call. The answer is the report a built-in Owner reads for the same parameters: per calendar day, counts of hires, customers, requests, finished tasks and failed runs for each managed agent the organization publishes, with no customer identity and no money figures. Read one finished day at a time.",
+        "operationId": "seren_agent_get_managed_agent_release_source_usage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "release_source_id",
+            "in": "query",
+            "description": "The release source this hire is approved for",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "start",
+            "in": "path",
+            "description": "First included day (`YYYY-MM-DD`). Default: 30 days before today in `timezone`.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "end",
+            "in": "path",
+            "description": "Exclusive end day (`YYYY-MM-DD`). Default: tomorrow in `timezone`, so today is included. The range is 1 to 366 days and cannot end after tomorrow.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "timezone",
+            "in": "path",
+            "description": "An IANA time zone name such as `America/New_York`. Default: the organization's day time zone, else `UTC`.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "product",
+            "in": "path",
+            "description": "One product key from the products list.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "release",
+            "in": "path",
+            "description": "One release number. Requires a `managed_agent` product.",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "by_release",
+            "in": "path",
+            "description": "When `true`, adds per-release rows for managed agents.",
+            "required": true,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daily customer counts and usage. Do not cache this response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_SellerCustomers"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid `release_source_id` (`release_source_id_required`), or invalid report parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credential is not this hire's current runtime key (`managed_agent_runtime_key_required`), this hire is not approved as that release source (`release_source_not_approved_for_hire`), or the hirer is not an active Owner or Admin of the publishing organization (`release_source_hirer_not_approver`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Deployment not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/deployments/{id}/reports": {
       "post": {
         "tags": [
@@ -9940,6 +10625,333 @@
           },
           "404": {
             "description": "Deployment not found"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/deployments/{id}/sales": {
+      "get": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "List sale records for a managed agent hire, newest first. Accepts the deployment's runtime key or the hirer's own session or user API key.",
+        "operationId": "seren_agent_list_managed_agent_sales",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum sales to return, 1 to 100, default 50",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Nonnegative pagination offset, default 0",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sale records for this hire, newest first. Do not cache this response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_Vec_ManagedAgentSale"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credential is not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Deployment not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Reserve a unique sale number for a managed agent hire during a running task while selling is enabled for that hire. Repeating the same `Idempotency-Key` returns the original sale record without reserving another number.",
+        "operationId": "seren_agent_reserve_managed_agent_sale",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Replay key for this reservation, 1 to 255 visible ASCII characters",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReserveSaleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The reserved sale record. Do not cache this response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ManagedAgentSale"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid sale items (`managed_agent_sale_invalid`), invalid request body, or missing or invalid `Idempotency-Key`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credential is not permitted (`managed_agent_runtime_key_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Deployment not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Selling is off (`employer_agreement_required`), no matching running task (`managed_agent_sale_run_required`), or operator stop or egress fence is active",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Daily unsent sale reservation limit reached (`managed_agent_sale_reservations_exhausted`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/deployments/{id}/sales/{number}": {
+      "get": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "Read one sale record for a managed agent hire by its sale number, with or without the `S-` prefix. Accepts the deployment's runtime key or the hirer's own session or user API key.",
+        "operationId": "seren_agent_get_managed_agent_sale",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "description": "Sale number, with or without the S- prefix",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The requested sale record. Do not cache this response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ManagedAgentSale"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credential is not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Deployment not found or no sale with that number exists for this hire (`managed_agent_sale_not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/deployments/{id}/sales/{number}/replies": {
+      "get": {
+        "tags": [
+          "seren-agent"
+        ],
+        "summary": "List the replies the recipient of a sale's approved order email sent on that email's thread, oldest first, at most 200, each with the files kept from it that still exist. A reply is linked to the sale by the email thread it answers, never by its words. Accepts only the hirer's own session or user API key.",
+        "operationId": "seren_agent_list_managed_agent_sale_replies",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Deployment ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "description": "Sale number, with or without the S- prefix",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Replies linked to this sale, oldest first. Do not cache this response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_Vec_ManagedAgentSaleReply"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credential is not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Deployment not found or no sale with that number exists for this hire (`managed_agent_sale_not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -14476,7 +15488,7 @@
             }
           },
           "400": {
-            "description": "Invalid request, the template cannot be hired with the selected provider (`managed_agent_template_provider_unsupported`), a required `oauth_connection_id` is missing (`hire_connection_required`), a supplied connection has no `provider` (`hire_provider_required`), a `sign_in_only` template was hired with one (`connection_not_accepted`), `sponsor` was sent together with `hire_name` (`managed_agent_sponsor_hire_name_not_accepted`), `entry_point` was sent without `sponsor` (`managed_agent_sponsor_entry_point_requires_sponsor`), or the template release cannot be hired through a company's link (`managed_agent_sponsor_links_not_accepted`)",
+            "description": "Invalid request, the template cannot be hired with the selected provider (`managed_agent_template_provider_unsupported`), a required `oauth_connection_id` is missing (`hire_connection_required`), a supplied connection has no `provider` (`hire_provider_required`), a `sign_in_only` template was hired with one (`connection_not_accepted`), `sponsor` was sent together with `hire_name` (`managed_agent_sponsor_hire_name_not_accepted`), `entry_point` was sent without `sponsor` (`managed_agent_sponsor_entry_point_requires_sponsor`), the template release cannot be hired through a company's link (`managed_agent_sponsor_links_not_accepted`), `databases` exceeds three entries, repeats a database name, or is sent with `sponsor` (`managed_agent_hire_databases_invalid`), or the template release does not grant its scripts `seren-db` (`managed_agent_hire_databases_not_supported`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -14496,7 +15508,7 @@
             }
           },
           "403": {
-            "description": "Forbidden: the caller cannot create deployments in the organization, or a `directory_read` template was hired without an administrator-approved read-only directory connection (`directory_admin_required`)",
+            "description": "Forbidden: the caller cannot create deployments in the organization, a caller who is neither a built-in Owner nor Admin sent `databases` (`managed_agent_hire_databases_owner_required`), an attached database belongs to another organization, or a `directory_read` template was hired without an administrator-approved read-only directory connection (`directory_admin_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -18328,6 +19340,36 @@
         },
         "additionalProperties": false
       },
+      "AskPeerRequest": {
+        "type": "object",
+        "description": "Question from a running managed agent to another managed agent of the same hirer.",
+        "required": [
+          "execution_id",
+          "hire_id",
+          "message"
+        ],
+        "properties": {
+          "execution_id": {
+            "type": "string"
+          },
+          "file_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Files the asking run created or cites, copied to the asked managed agent with the question."
+          },
+          "hire_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "AuthorizeSlackAppRequest": {
         "type": "object",
         "required": [
@@ -20355,12 +21397,70 @@
         },
         "additionalProperties": false
       },
+      "CreateManagedAgent": {
+        "type": "object",
+        "required": [
+          "slug",
+          "display_name",
+          "files"
+        ],
+        "properties": {
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CapabilityLabel"
+            },
+            "description": "The new agent's skill lines, as a release takes them.",
+            "maxItems": 64
+          },
+          "display_name": {
+            "type": "string",
+            "description": "Name of the new managed agent."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReplacedFile"
+            },
+            "description": "1 to 8 files of the reference agent whose text the new agent replaces."
+          },
+          "release_note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Plain-text note recorded with the first release.",
+            "maxLength": 2000,
+            "minLength": 1
+          },
+          "skill_slugs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillSlug"
+            },
+            "description": "The skill key behind each line, in the same order: one for every line, or none.",
+            "maxItems": 64
+          },
+          "slug": {
+            "type": "string",
+            "description": "Address of the new managed agent: 2 to 50 lowercase letters, digits or single hyphens."
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateManagedAgentTemplateDeploymentRequest": {
         "type": "object",
         "required": [
           "timezone"
         ],
         "properties": {
+          "databases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManagedExternalDatabaseAttachment"
+            },
+            "description": "Existing SerenDB databases of the hirer's organization that this hire may query through `seren-db`: at most three.\nOnly a built-in Owner or Admin may send it, and only for a managed agent whose scripts are granted `seren-db`."
+          },
           "entry_point": {
             "oneOf": [
               {
@@ -22771,6 +23871,66 @@
                 "type": "string",
                 "format": "uuid",
                 "description": "The sent email's ID."
+              },
+              "sale_number": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The sale number this email carried, when it carried one."
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "DataResponse_ManagedAgentEmployerAgreement": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "selling"
+            ],
+            "properties": {
+              "decision": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EmployerAgreementReceipt",
+                    "description": "The hire's newest decision; null when the hirer never decided."
+                  }
+                ]
+              },
+              "offer": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EmployerAgreementOfferCard",
+                    "description": "What the hirer can decide now; null when nothing is offered."
+                  }
+                ]
+              },
+              "selling": {
+                "$ref": "#/components/schemas/EmployerAgreementSelling"
               }
             }
           },
@@ -24125,6 +25285,73 @@
           }
         }
       },
+      "DataResponse_ManagedAgentSale": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "number",
+              "reserved_at",
+              "item_count"
+            ],
+            "properties": {
+              "email_status": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SaleEmailStatus"
+                  }
+                ]
+              },
+              "hirer_share_basis_points": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "The hirer's accepted share when the email went out; null while only reserved."
+              },
+              "item_count": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "number": {
+                "type": "string"
+              },
+              "reserved_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "sent_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "When the approved email naming this number was recorded; null while only reserved."
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
       "DataResponse_ManagedAgentScriptRequestReceipt": {
         "type": "object",
         "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
@@ -24141,6 +25368,47 @@
             "properties": {
               "recorded": {
                 "type": "boolean"
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "DataResponse_ManagedAgentSellerAgreementsInForce": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "The outside seller agreements in force on one day.",
+            "required": [
+              "on",
+              "agreements"
+            ],
+            "properties": {
+              "agreements": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ManagedAgentSellerAgreementInForce"
+                }
+              },
+              "on": {
+                "type": "string",
+                "format": "date",
+                "description": "The day asked, `YYYY-MM-DD` (UTC)."
               }
             }
           },
@@ -26448,6 +27716,121 @@
           }
         }
       },
+      "DataResponse_PeerList": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Other live managed agents of the same hirer that a running managed agent may ask.",
+            "required": [
+              "employees"
+            ],
+            "properties": {
+              "employees": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PeerListEntry"
+                }
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "DataResponse_PeerRequestAccepted": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Acceptance receipt for a question sent to another managed agent of the same hirer.",
+            "required": [
+              "request_id",
+              "status"
+            ],
+            "properties": {
+              "request_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "$ref": "#/components/schemas/PeerRequestStatus"
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "DataResponse_PeerRequestAnswer": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Current state and reply text for a question sent to another managed agent of the same hirer.",
+            "required": [
+              "request_id",
+              "status"
+            ],
+            "properties": {
+              "answer": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "request_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "$ref": "#/components/schemas/PeerRequestStatus"
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
       "DataResponse_PlaidConnectionRemoval": {
         "type": "object",
         "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
@@ -27085,6 +28468,73 @@
           }
         }
       },
+      "DataResponse_ReleaseSourceDescription": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "release_source_id",
+              "managed_agent",
+              "new_templates_today",
+              "source_added_template_count"
+            ],
+            "properties": {
+              "access_reference_revision": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The reference agent's current revision; `null` with no reference."
+              },
+              "access_reference_template": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "managed_agent": {
+                "type": "string"
+              },
+              "new_templates_per_day": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32"
+              },
+              "new_templates_today": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "release_source_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "source_added_template_count": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
       "DataResponse_RetryFailedTaskOutcome": {
         "type": "object",
         "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
@@ -27310,6 +28760,104 @@
                 "propertyNames": {
                   "type": "string"
                 }
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "DataResponse_SellerCustomers": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Customers and usage in the selected calendar-day window.",
+            "required": [
+              "organization_id",
+              "timezone",
+              "start",
+              "end",
+              "state",
+              "reasons",
+              "managed_agents",
+              "releases",
+              "addons",
+              "publishers",
+              "employers",
+              "employers_in_window"
+            ],
+            "properties": {
+              "addons": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SellerAddonCustomers"
+                }
+              },
+              "employers": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SellerEmployersDay"
+                },
+                "description": "Distinct hiring organizations with a live hire of any selected managed agent on each calendar day of the window."
+              },
+              "employers_in_window": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Distinct hiring organizations with a live hire of any selected managed agent on any day of the window."
+              },
+              "end": {
+                "type": "string"
+              },
+              "managed_agents": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SellerManagedAgentCustomers"
+                }
+              },
+              "organization_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "publishers": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SellerPublisherCustomers"
+                }
+              },
+              "reasons": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SellerAnalyticsReason"
+                }
+              },
+              "releases": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SellerReleaseUsage"
+                }
+              },
+              "start": {
+                "type": "string"
+              },
+              "state": {
+                "$ref": "#/components/schemas/GrowthMetricState"
+              },
+              "timezone": {
+                "type": "string"
               }
             }
           },
@@ -29491,6 +31039,124 @@
           }
         }
       },
+      "DataResponse_Vec_ManagedAgentSale": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "number",
+                "reserved_at",
+                "item_count"
+              ],
+              "properties": {
+                "email_status": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SaleEmailStatus"
+                    }
+                  ]
+                },
+                "hirer_share_basis_points": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32",
+                  "description": "The hirer's accepted share when the email went out; null while only reserved."
+                },
+                "item_count": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "number": {
+                  "type": "string"
+                },
+                "reserved_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "sent_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "When the approved email naming this number was recorded; null while only reserved."
+                }
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
+      "DataResponse_Vec_ManagedAgentSaleReply": {
+        "type": "object",
+        "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "reply_id",
+                "received_at",
+                "files"
+              ],
+              "properties": {
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ManagedAgentSaleReplyFile"
+                  },
+                  "description": "Files kept from the reply that still exist."
+                },
+                "received_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "reply_id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          },
+          "pagination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaginationMeta",
+                "description": "Optional pagination metadata"
+              }
+            ]
+          }
+        }
+      },
       "DataResponse_Vec_ManagedAgentSigningRequest": {
         "type": "object",
         "description": "Generic API response wrapper with optional pagination\n\nThis wrapper provides a consistent structure for all API responses,\nmaking it easier for clients to handle responses uniformly. It supports\nboth single resources and collections, with optional pagination metadata.\nPublisher endpoints use the same wrapper for non-streaming JSON success\nresponses, including first-class publishers. Streaming endpoints such as\nSSE responses carry metering in response headers and are not wrapped.\nPayment-required and error responses are also not wrapped so clients can\nparse their existing wire contracts directly.\n\n# Response Structure\n\n```json\n{\n  \"data\": T,\n  \"pagination\": { ... } // optional\n}\n```\n\n# Examples\n\n## Single Resource\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet project = Project {\n    id: \"123\".to_string(),\n    name: \"My Project\".to_string(),\n};\n\nlet response = DataResponse::new(project);\n// Serializes to: {\"data\": {\"id\": \"123\", \"name\": \"My Project\"}}\n```\n\n## Collection with Pagination\n\n```rust\nuse seren_core_models::http::DataResponse;\nuse seren_core_pagination::PaginationMeta;\nuse serde::Serialize;\n\n#[derive(Serialize)]\nstruct Project {\n    id: String,\n    name: String,\n}\n\nlet projects: Vec<Project> = Vec::new();\nlet pagination = PaginationMeta {\n    total: 0,\n    count: 0,\n    limit: 20,\n    offset: 0,\n    has_more: false,\n};\n\nlet response = DataResponse::with_pagination(projects, pagination);\n// Serializes to: {\"data\": [...], \"pagination\": {\"total\": 0, \"count\": 0, \"limit\": 20, \"offset\": 0, \"has_more\": false}}\n```",
@@ -30712,6 +32378,28 @@
           }
         }
       },
+      "DecideEmployerAgreementRequest": {
+        "type": "object",
+        "required": [
+          "offer_id",
+          "agreement_text_id",
+          "decision"
+        ],
+        "properties": {
+          "agreement_text_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/EmployerAgreementDecision"
+          },
+          "offer_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
       "DecideManagedAgentEmailBatch": {
         "type": "object",
         "description": "The hirer's decision on a pending email batch.",
@@ -31047,6 +32735,91 @@
           "expired"
         ]
       },
+      "EmployerAgreementDecision": {
+        "type": "string",
+        "description": "Decision recorded by a hirer on a managed agent's Employer agreement offer.",
+        "enum": [
+          "accepted",
+          "rejected"
+        ]
+      },
+      "EmployerAgreementOfferCard": {
+        "type": "object",
+        "required": [
+          "offer_id",
+          "hirer_share_basis_points",
+          "agreement_text_id",
+          "agreement_label",
+          "agreement_body"
+        ],
+        "properties": {
+          "agreement_body": {
+            "type": "string"
+          },
+          "agreement_label": {
+            "type": "string"
+          },
+          "agreement_text_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "hirer_share_basis_points": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "offer_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "EmployerAgreementReceipt": {
+        "type": "object",
+        "required": [
+          "receipt_id",
+          "decision",
+          "decided_at",
+          "offer_id",
+          "agreement_text_id",
+          "agreement_label",
+          "hirer_share_basis_points"
+        ],
+        "properties": {
+          "agreement_label": {
+            "type": "string"
+          },
+          "agreement_text_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/EmployerAgreementDecision"
+          },
+          "hirer_share_basis_points": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "offer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receipt_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "EmployerAgreementSelling": {
+        "type": "string",
+        "enum": [
+          "on",
+          "off"
+        ]
+      },
       "EmployerContactDecision": {
         "type": "string",
         "description": "The hirer's choice about sharing their profile.",
@@ -31254,6 +33027,15 @@
         "type": "string",
         "maxLength": 300,
         "minLength": 1
+      },
+      "GrowthMetricState": {
+        "type": "string",
+        "enum": [
+          "available",
+          "partial",
+          "unavailable",
+          "immature"
+        ]
       },
       "GuardedCheckout": {
         "type": "string",
@@ -33899,6 +35681,46 @@
             "type": "string",
             "format": "uuid",
             "description": "The sent email's ID."
+          },
+          "sale_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The sale number this email carried, when it carried one."
+          }
+        }
+      },
+      "ManagedAgentEmployerAgreement": {
+        "type": "object",
+        "required": [
+          "selling"
+        ],
+        "properties": {
+          "decision": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EmployerAgreementReceipt",
+                "description": "The hire's newest decision; null when the hirer never decided."
+              }
+            ]
+          },
+          "offer": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EmployerAgreementOfferCard",
+                "description": "What the hirer can decide now; null when nothing is offered."
+              }
+            ]
+          },
+          "selling": {
+            "$ref": "#/components/schemas/EmployerAgreementSelling"
           }
         }
       },
@@ -36788,7 +38610,7 @@
         "items": {
           "$ref": "#/components/schemas/ManagedAgentRunKind"
         },
-        "description": "A release's run kinds. Every trigger maps to exactly one kind."
+        "description": "A release's run kinds. Every required trigger maps to exactly one kind; `peer_request` maps to at most one."
       },
       "ManagedAgentRunMeasuredCost": {
         "type": "object",
@@ -37065,6 +38887,22 @@
             ],
             "description": "Kind of the last observed runtime event before the gap, when known."
           },
+          "protected_attempt_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Opaque protected attempt, visible only in the audited staff view."
+          },
+          "protected_operation_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Correlates distinct operations under the same attempt in the staff view."
+          },
           "started_at": {
             "type": "string",
             "format": "date-time"
@@ -37275,7 +39113,8 @@
           "schedule",
           "chat",
           "webhook",
-          "api"
+          "api",
+          "peer_request"
         ]
       },
       "ManagedAgentRuntimeAdapter": {
@@ -37673,6 +39512,104 @@
               "null"
             ],
             "description": "Boundary covered by `effective_runtime_seconds`."
+          }
+        }
+      },
+      "ManagedAgentSale": {
+        "type": "object",
+        "required": [
+          "number",
+          "reserved_at",
+          "item_count"
+        ],
+        "properties": {
+          "email_status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SaleEmailStatus"
+              }
+            ]
+          },
+          "hirer_share_basis_points": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The hirer's accepted share when the email went out; null while only reserved."
+          },
+          "item_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "number": {
+            "type": "string"
+          },
+          "reserved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sent_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the approved email naming this number was recorded; null while only reserved."
+          }
+        }
+      },
+      "ManagedAgentSaleReply": {
+        "type": "object",
+        "required": [
+          "reply_id",
+          "received_at",
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManagedAgentSaleReplyFile"
+            },
+            "description": "Files kept from the reply that still exist."
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reply_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ManagedAgentSaleReplyFile": {
+        "type": "object",
+        "required": [
+          "file_id",
+          "name",
+          "content_type",
+          "size_bytes"
+        ],
+        "properties": {
+          "content_type": {
+            "type": "string"
+          },
+          "file_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "File reference. Pass it back to download the file."
+          },
+          "name": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -38143,6 +40080,58 @@
           "parallel",
           "sequential"
         ]
+      },
+      "ManagedAgentSellerAgreementInForce": {
+        "type": "object",
+        "description": "One agreement in force for a managed agent the organization publishes.",
+        "required": [
+          "template_slug",
+          "products",
+          "starts_on"
+        ],
+        "properties": {
+          "ends_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Last day in force, `YYYY-MM-DD`; `null` while open-ended."
+          },
+          "products": {
+            "type": "string",
+            "description": "The products the agreement covers, as written for customers."
+          },
+          "starts_on": {
+            "type": "string",
+            "format": "date",
+            "description": "First day in force, `YYYY-MM-DD`."
+          },
+          "template_slug": {
+            "type": "string"
+          }
+        }
+      },
+      "ManagedAgentSellerAgreementsInForce": {
+        "type": "object",
+        "description": "The outside seller agreements in force on one day.",
+        "required": [
+          "on",
+          "agreements"
+        ],
+        "properties": {
+          "agreements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManagedAgentSellerAgreementInForce"
+            }
+          },
+          "on": {
+            "type": "string",
+            "format": "date",
+            "description": "The day asked, `YYYY-MM-DD` (UTC)."
+          }
+        }
       },
       "ManagedAgentSessionDatabase": {
         "type": "object",
@@ -39939,6 +41928,39 @@
             "description": "Reward as a decimal dollar string. Present only while active."
           }
         }
+      },
+      "ManagedAgentTemplateReplyWords": {
+        "type": "object",
+        "description": "Owner-supplied describing words, things, and word order used to build per-hire\nreply addresses.\n\nIn languages where a describing word changes with the noun (Spanish, Italian,\nFrench, Polish), choose words that fit every pair, for example adjectives that\nare the same for masculine and feminine nouns.",
+        "required": [
+          "describing",
+          "things"
+        ],
+        "properties": {
+          "describing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "16 to 500 unique lowercase ASCII describing words (3 to 10 letters each),\ndisjoint from `things` and outside the blocked list.",
+            "maxItems": 500,
+            "minItems": 16
+          },
+          "order": {
+            "$ref": "#/components/schemas/ReplyWordOrder",
+            "description": "Word order for generated addresses (`describing_first` by default, or `thing_first`)."
+          },
+          "things": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "48 to 1,500 unique lowercase ASCII thing words (3 to 10 letters each),\ndisjoint from `describing` and outside the blocked list.",
+            "maxItems": 1500,
+            "minItems": 48
+          }
+        },
+        "additionalProperties": false
       },
       "ManagedAgentTemplateReview": {
         "type": "object",
@@ -43667,6 +45689,107 @@
         },
         "additionalProperties": false
       },
+      "PeerList": {
+        "type": "object",
+        "description": "Other live managed agents of the same hirer that a running managed agent may ask.",
+        "required": [
+          "employees"
+        ],
+        "properties": {
+          "employees": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PeerListEntry"
+            }
+          }
+        }
+      },
+      "PeerListEntry": {
+        "type": "object",
+        "description": "Summary of another live managed agent of the same hirer that a running managed agent may ask.",
+        "required": [
+          "hire_id",
+          "name"
+        ],
+        "properties": {
+          "hire_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "hire_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "tagline": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PeerRequestAccepted": {
+        "type": "object",
+        "description": "Acceptance receipt for a question sent to another managed agent of the same hirer.",
+        "required": [
+          "request_id",
+          "status"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PeerRequestStatus"
+          }
+        }
+      },
+      "PeerRequestAnswer": {
+        "type": "object",
+        "description": "Current state and reply text for a question sent to another managed agent of the same hirer.",
+        "required": [
+          "request_id",
+          "status"
+        ],
+        "properties": {
+          "answer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PeerRequestStatus"
+          }
+        }
+      },
+      "PeerRequestStatus": {
+        "type": "string",
+        "description": "Lifecycle state of a question sent between managed agents of the same hirer.",
+        "enum": [
+          "working",
+          "waiting_for_funds",
+          "waiting_for_hirer",
+          "answered",
+          "ended_without_answer"
+        ]
+      },
       "PendingSponsorSettings": {
         "type": "object",
         "required": [
@@ -44913,6 +47036,179 @@
           }
         }
       },
+      "PutManagedAgentTemplateProfile": {
+        "type": "object",
+        "description": "Changes the fields it names. A field left out keeps its value; null\nremoves text or colors and an empty list removes every item. The picture is\nmanaged separately.",
+        "properties": {
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CapabilityLabel"
+            },
+            "maxItems": 64
+          },
+          "colors": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ManagedAgentTemplateColors",
+                "description": "All three colors, each `#` followed by six hex digits."
+              }
+            ]
+          },
+          "description": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Description"
+              }
+            ]
+          },
+          "display_name": {
+            "type": "string",
+            "description": "The Employee's new name, 1-255 characters without surrounding\nwhitespace. The address never changes. Renaming costs the publishing\nOwner $1.00 (1,000,000 atomic units) of SerenBucks from their own\nwallet, which bonus SerenBucks can pay; an unchanged name is free. A\nname an Employee had before is retired: Owners can't choose it\nagain, for any Employee, in any variant of letter case, spacing or\nUnicode compatibility form. Seren's administrators rename for free.",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "example_tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExampleTask"
+            },
+            "maxItems": 3
+          },
+          "greeting": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Greeting"
+              }
+            ]
+          },
+          "job_title": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JobTitle"
+              }
+            ]
+          },
+          "page_slug": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PageSlug",
+                "description": "The public page's address when it differs from the template slug: 1-63\nlowercase letters, digits or single hyphens. No other template may use\nit as its page address or its slug. Null removes it and the page goes\nback to the template slug, which never changes."
+              }
+            ]
+          },
+          "pronouns": {
+            "$ref": "#/components/schemas/Pronouns"
+          },
+          "reply_words": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ManagedAgentTemplateReplyWords",
+                "description": "Describing words (16 to 500) and things (48 to 1,500), each 3 to 10 unique\nlowercase ASCII letters with no word in both lists, plus `order`\n(`describing_first` by default, or `thing_first`), used to form per-hire reply\naddresses; null returns to Seren's default list. In languages where a describing\nword changes with the noun (Spanish, Italian, French, Polish), choose words that\nfit every pair, for example adjectives that are the same for masculine and\nfeminine nouns. Existing hires keep their assigned addresses."
+              }
+            ]
+          },
+          "skill_slugs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillSlug"
+            },
+            "description": "The skill key behind each capability, in the same order. An empty list\nremoves the keys. After the change, a non-empty list must have as many\nkeys as there are capabilities.",
+            "maxItems": 64
+          },
+          "specialty": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Specialty",
+                "description": "Shared specialty group, 1-60 characters after trimming, single line; null removes it."
+              }
+            ]
+          },
+          "spend_limit_defaults": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SpendLimitDefaults",
+                "description": "The default task and day limits for hirers without saved limits, both\ntogether, in atomic units. Neither may be below what a task needs to\nstart: the highest service fee plus expected running cost. Null returns\nto the limits Seren computes. A hirer's saved limits never change."
+              }
+            ]
+          },
+          "spoken_language": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SpokenLanguage"
+              }
+            ]
+          },
+          "standing_reminder": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StandingReminder",
+                "description": "Reminder of what the managed agent does and never does. Null removes it."
+              }
+            ]
+          },
+          "tagline": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Tagline"
+              }
+            ]
+          },
+          "why": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ManagedAgentTemplateWhy",
+                "description": "The \"Why {name}\" section, replaced whole; null removes it."
+              }
+            ]
+          },
+          "works_in": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManagedAgentTemplateTool"
+            },
+            "description": "Each tool at most once, in the order the card shows them.",
+            "maxItems": 17
+          }
+        },
+        "additionalProperties": false
+      },
       "PutManagedAgentTemplateReview": {
         "type": "object",
         "description": "Creates or replaces the signed-in user's review. Omitted or null text removes it.",
@@ -45392,6 +47688,151 @@
           "unknown"
         ]
       },
+      "ReleaseSourceAction": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "describe"
+                ]
+              }
+            }
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CreateManagedAgent"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "create_managed_agent"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SetProfile"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "set_profile"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SetPicture"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "set_picture"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "ReleaseSourceActionRequest": {
+        "type": "object",
+        "required": [
+          "release_source_id",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ReleaseSourceAction"
+          },
+          "release_source_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReleaseSourceDescription": {
+        "type": "object",
+        "required": [
+          "release_source_id",
+          "managed_agent",
+          "new_templates_today",
+          "source_added_template_count"
+        ],
+        "properties": {
+          "access_reference_revision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The reference agent's current revision; `null` with no reference."
+          },
+          "access_reference_template": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "managed_agent": {
+            "type": "string"
+          },
+          "new_templates_per_day": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "new_templates_today": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "release_source_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source_added_template_count": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "RememberInstructionRequest": {
         "type": "object",
         "required": [
@@ -45416,6 +47857,33 @@
           }
         },
         "additionalProperties": false
+      },
+      "ReplacedFile": {
+        "type": "object",
+        "description": "New text for one file of the reference agent.",
+        "required": [
+          "path",
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "The file's new text, at most 65,536 bytes."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of an existing file of the reference agent."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReplyWordOrder": {
+        "type": "string",
+        "description": "Order in which describing words and things appear in per-hire reply addresses.",
+        "enum": [
+          "describing_first",
+          "thing_first"
+        ]
       },
       "RequestAddonGoLiveRequest": {
         "type": "object",
@@ -45779,6 +48247,58 @@
           "provenance": {
             "type": "string",
             "description": "Private source and verification evidence. This is not proof of merchant authority."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReserveSaleItem": {
+        "type": "object",
+        "required": [
+          "name",
+          "quantity"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Item name, 1 to 200 characters after trimming."
+          },
+          "part_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional seller or catalog part number, 1 to 80 characters after trimming."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Whole item quantity, 1 to 1,000,000,000."
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional quantity unit, 1 to 20 characters after trimming, for example \"each\" or \"m\"."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReserveSaleRequest": {
+        "type": "object",
+        "required": [
+          "execution_id",
+          "items"
+        ],
+        "properties": {
+          "execution_id": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReserveSaleItem"
+            }
           }
         },
         "additionalProperties": false
@@ -46329,6 +48849,20 @@
           "canceled"
         ]
       },
+      "SaleEmailStatus": {
+        "type": "string",
+        "description": "Delivery status of the outbound email bound to a sale record.",
+        "enum": [
+          "pending",
+          "recorded",
+          "suppressed",
+          "sent",
+          "delivered",
+          "bounced",
+          "complained",
+          "failed"
+        ]
+      },
       "ScriptErrorOutputSource": {
         "type": "string",
         "description": "Where a failing script's `error_output` came from.",
@@ -46546,6 +49080,372 @@
         ],
         "description": "How a script's publisher request ended."
       },
+      "SellerAddonCustomers": {
+        "type": "object",
+        "description": "Daily buyers and usage for an add-on.",
+        "required": [
+          "day",
+          "product",
+          "buyers",
+          "activations",
+          "tasks_done"
+        ],
+        "properties": {
+          "activations": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "buyers": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "day": {
+            "type": "string"
+          },
+          "product": {
+            "$ref": "#/components/schemas/SellerProductRef"
+          },
+          "tasks_done": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SellerAnalyticsReason": {
+        "type": "string",
+        "description": "Why a report is partial, immature, or unavailable, or why a figure is omitted.",
+        "enum": [
+          "day_not_finished",
+          "visits_not_recorded_before",
+          "cohort_immature",
+          "below_minimum",
+          "unpriced_assets",
+          "no_similar_group"
+        ]
+      },
+      "SellerCustomers": {
+        "type": "object",
+        "description": "Customers and usage in the selected calendar-day window.",
+        "required": [
+          "organization_id",
+          "timezone",
+          "start",
+          "end",
+          "state",
+          "reasons",
+          "managed_agents",
+          "releases",
+          "addons",
+          "publishers",
+          "employers",
+          "employers_in_window"
+        ],
+        "properties": {
+          "addons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SellerAddonCustomers"
+            }
+          },
+          "employers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SellerEmployersDay"
+            },
+            "description": "Distinct hiring organizations with a live hire of any selected managed agent on each calendar day of the window."
+          },
+          "employers_in_window": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Distinct hiring organizations with a live hire of any selected managed agent on any day of the window."
+          },
+          "end": {
+            "type": "string"
+          },
+          "managed_agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SellerManagedAgentCustomers"
+            }
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "publishers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SellerPublisherCustomers"
+            }
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SellerAnalyticsReason"
+            }
+          },
+          "releases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SellerReleaseUsage"
+            }
+          },
+          "start": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/GrowthMetricState"
+          },
+          "timezone": {
+            "type": "string"
+          }
+        }
+      },
+      "SellerEmployersDay": {
+        "type": "object",
+        "description": "Distinct hiring organizations with a live hire across selected managed agents on one calendar day.",
+        "required": [
+          "day",
+          "employers"
+        ],
+        "properties": {
+          "day": {
+            "type": "string"
+          },
+          "employers": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SellerManagedAgentCustomers": {
+        "type": "object",
+        "description": "Daily customers and usage for a managed agent.",
+        "required": [
+          "day",
+          "product",
+          "new_hires",
+          "fires",
+          "current_customers",
+          "active_customers_1d",
+          "active_customers_7d",
+          "active_customers_30d",
+          "paying_customers_1d",
+          "paying_customers_7d",
+          "paying_customers_30d",
+          "requests",
+          "requests_by_kind",
+          "tasks_done",
+          "failed_runs",
+          "cohort_hires",
+          "work_seconds"
+        ],
+        "properties": {
+          "active_customers_1d": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "active_customers_30d": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "active_customers_7d": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cohort_hires": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "current_customers": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "day": {
+            "type": "string"
+          },
+          "failed_runs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "fires": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "new_hires": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "paying_customers_1d": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "paying_customers_30d": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "paying_customers_7d": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "product": {
+            "$ref": "#/components/schemas/SellerProductRef"
+          },
+          "requests": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "requests_by_kind": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SellerRequestsByKind"
+            }
+          },
+          "still_hired_30d": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "still_hired_7d": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tasks_done": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "work_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds Employers' runs of this Employee worked that day, excluding always-on uptime, add-on builds, test runs and the Owner's own organization."
+          }
+        }
+      },
+      "SellerProductKind": {
+        "type": "string",
+        "description": "Kind of product an organization sells on Seren.",
+        "enum": [
+          "managed_agent",
+          "addon",
+          "publisher"
+        ]
+      },
+      "SellerProductRef": {
+        "type": "object",
+        "description": "One product a report row belongs to.",
+        "required": [
+          "key",
+          "kind",
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Product slug or identifier within its kind."
+          },
+          "key": {
+            "type": "string",
+            "description": "Product key formatted as `<kind>:<id>`."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SellerProductKind"
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name of the product."
+          }
+        }
+      },
+      "SellerPublisherCustomers": {
+        "type": "object",
+        "description": "Daily paying customers and requests for a publisher.",
+        "required": [
+          "day",
+          "product",
+          "paying_customers",
+          "requests"
+        ],
+        "properties": {
+          "day": {
+            "type": "string"
+          },
+          "paying_customers": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "product": {
+            "$ref": "#/components/schemas/SellerProductRef"
+          },
+          "requests": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SellerReleaseUsage": {
+        "type": "object",
+        "description": "Daily hires and usage for a managed agent release.",
+        "required": [
+          "day",
+          "product",
+          "new_hires",
+          "requests",
+          "tasks_done",
+          "failed_runs"
+        ],
+        "properties": {
+          "day": {
+            "type": "string"
+          },
+          "failed_runs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "new_hires": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "product": {
+            "$ref": "#/components/schemas/SellerProductRef"
+          },
+          "release": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "requests": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tasks_done": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SellerRequestsByKind": {
+        "type": "object",
+        "description": "Requests grouped by the seller's run kind.",
+        "required": [
+          "run_kind",
+          "requests"
+        ],
+        "properties": {
+          "requests": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "run_kind": {
+            "type": "string"
+          }
+        }
+      },
       "SendVisitorBriefLine": {
         "type": "object",
         "description": "One labelled line of a consented summary.",
@@ -46673,6 +49573,46 @@
         "properties": {
           "setting": {
             "$ref": "#/components/schemas/TemplateUpdateSetting"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetPicture": {
+        "type": "object",
+        "description": "Replaces the picture of a managed agent the source manages.",
+        "required": [
+          "slug",
+          "content_type",
+          "content_base64"
+        ],
+        "properties": {
+          "content_base64": {
+            "type": "string",
+            "description": "The picture's bytes in standard base64."
+          },
+          "content_type": {
+            "type": "string",
+            "description": "`image/png`, `image/jpeg` or `image/webp`."
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetProfile": {
+        "type": "object",
+        "description": "Changes the named profile fields of a managed agent the source manages. The name never changes.",
+        "required": [
+          "slug",
+          "profile"
+        ],
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/PutManagedAgentTemplateProfile"
+          },
+          "slug": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -48129,6 +51069,11 @@
           "expired"
         ]
       },
+      "StandingReminder": {
+        "type": "string",
+        "maxLength": 300,
+        "minLength": 1
+      },
       "StartAddonBuildRequest": {
         "type": "object",
         "required": [
@@ -49279,6 +52224,7 @@
         "enum": [
           "automatic",
           "approved",
+          "model_scope",
           "rollback"
         ]
       },

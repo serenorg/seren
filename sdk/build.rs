@@ -236,7 +236,10 @@ fn remove_unsupported_operations(
         "execute_participant_memory_runtime_operation",
     ];
     // Omit this operation while its path template and declared parameters disagree.
-    const MISDECLARED_PATH_PARAMETER_OPERATIONS: &[&str] = &["list_managed_agent_template_bundles"];
+    const MISDECLARED_PATH_PARAMETER_OPERATIONS: &[&str] = &[
+        "list_managed_agent_template_bundles",
+        "seren_agent_get_managed_agent_release_source_usage",
+    ];
     const METHODS: [&str; 8] = [
         "get", "put", "post", "delete", "options", "head", "patch", "trace",
     ];
@@ -2142,7 +2145,7 @@ fn preserve_customer_retention_nulls(syntax: &mut syn::File) {
     RetentionNulls.visit_file_mut(syntax);
 }
 
-/// Normalize generated UTC timestamps before layout can split their type paths.
+/// Normalize generated UTC timestamps and dates before layout can split their type paths.
 fn normalize_datetime_types(syntax: &mut syn::File) {
     use syn::visit_mut::VisitMut;
 
@@ -2162,6 +2165,9 @@ fn normalize_datetime_types(syntax: &mut syn::File) {
             if ty.qself.is_none() && plain_path(&ty.path, &["jiff", "Timestamp"]) {
                 ty.path = syn::parse_quote!(crate::TimestampSchema);
                 self.replaced = true;
+            } else if ty.qself.is_none() && plain_path(&ty.path, &["jiff", "civil", "Date"]) {
+                ty.path = syn::parse_quote!(crate::DateSchema);
+                self.replaced = true;
             } else {
                 syn::visit_mut::visit_type_path_mut(self, ty);
             }
@@ -2173,7 +2179,7 @@ fn normalize_datetime_types(syntax: &mut syn::File) {
     impl VisitMut for DateTimeNormalizer {
         fn visit_field_mut(&mut self, field: &mut syn::Field) {
             syn::visit_mut::visit_field_mut(self, field);
-            // Schemars has no implementation for Jiff 1 timestamps.
+            // Schemars has no implementation for Jiff 1 timestamps or dates.
             let mut schema_type = field.ty.clone();
             let mut visitor = TimestampSchemaType { replaced: false };
             visitor.visit_type_mut(&mut schema_type);
@@ -2190,6 +2196,12 @@ fn normalize_datetime_types(syntax: &mut syn::File) {
             let syn::Type::Path(type_path) = ty else {
                 return;
             };
+            if type_path.qself.is_none()
+                && plain_path(&type_path.path, &["chrono", "naive", "NaiveDate"])
+            {
+                type_path.path = syn::parse_str("::jiff::civil::Date").expect("valid date path");
+                return;
+            }
             if type_path.qself.is_some() || type_path.path.segments.len() != 2 {
                 return;
             }

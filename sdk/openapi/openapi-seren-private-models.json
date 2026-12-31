@@ -1181,7 +1181,7 @@
               },
               {
                 "$ref": "#/components/schemas/PrivateModelsReasoning",
-                "description": "How much the model thinks before it answers. Omit it for no thinking."
+                "description": "How much the model thinks before it answers. If neither effort field is set, direct chat that inherits GPT-6.1 Sol from the platform uses `xhigh` on Sol. This applies when `model` is omitted, null, blank or `organization/private-model`. Named models, organization overrides, managed agent calls and fallback models retain their existing defaults."
               }
             ]
           },
@@ -1192,7 +1192,7 @@
               },
               {
                 "$ref": "#/components/schemas/PrivateModelsReasoningEffortSetting",
-                "description": "OpenAI's name for `reasoning.effort`, and another way to set it. `none` means no thinking, the same as omitting both fields; every other value means the same as in `reasoning.effort`. When both fields are sent they must name the same effort."
+                "description": "Alias for `reasoning.effort`. Use `none` to override the inherited Sol default. It disables thinking where supported and selects minimum effort on models that always use adaptive thinking. When both fields are sent they must name the same effort."
               }
             ]
           },
