@@ -53,6 +53,10 @@ The organization identifier is scoped to the publisher and authenticated hiring 
 
 Only API and MCP integration publishers support the setting; external MCP publishers using passthrough authentication do not. Core refuses a missing key or required organization or user context before dispatch. A successful write must echo `forward_caller_identity: true` when requested; otherwise the tool reports an error. Inspect the publisher before retrying because an older server may have saved the other fields while ignoring this setting.
 
+## Publisher database access
+
+Publisher owners can set `database_access` on `update_publisher` (not on `create_publisher`, whose route does not accept it), only for a publisher whose database is a SerenDB database. Send `{"callers": "everyone"}` to admit any caller Seren admits, or `{"callers": "own_managed_agents", "reader_role": "<database role>"}` to admit only hires of managed agents your organization publishes, whose queries then run as that database role. Omit it to keep the current setting. Only the organization's Owner or an Admin can change it. The tool fails when the server does not confirm the setting in its answer; inspect the publisher before retrying.
+
 ## Hosted vs Local
 
 Most users should start with the hosted streamable-HTTP endpoint. It requires no local process and uses OAuth 2.1 for account authorization:
