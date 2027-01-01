@@ -289,7 +289,7 @@ OAuth consent remains a human action. These tools expose connection metadata and
 
 ### Employee Owner Tools
 
-Use `create_seren_agent_template_deployment` to create a managed agent deployment from a published template with an existing OAuth connection and an IANA timezone. `get_seren_agent_template_stats` reads aggregate work hours, skill count, and update time. Creating the deployment provisions paid infrastructure and requires user approval. `list_seren_agent_deployments` and `get_seren_agent_deployment` return the owner view for hired Employees. `rebind_seren_agent_connection` switches the owner connection and resets browser sign-ins when the connection changes.
+Use `create_seren_agent_template_deployment` to create a managed agent deployment from a published template with an existing OAuth connection and an IANA timezone. `get_seren_agent_template_stats` reads aggregate work hours, skill count, and update time. Creating the deployment provisions paid infrastructure and requires user approval. An Owner or Admin can attach up to three of the organization's own SerenDB databases to a hire, each read-only or read-write, through `request.databases`, after the Owner explicitly approves each one. `list_seren_agent_deployments` and `get_seren_agent_deployment` return the owner view for hired Employees. `rebind_seren_agent_connection` switches the owner connection and resets browser sign-ins when the connection changes.
 
 | Task | Tools |
 |------|-------|
