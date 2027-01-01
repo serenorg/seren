@@ -20348,7 +20348,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Read what an organization has earned from the Employees and add-ons it sells on Seren: totals earned, available to collect, pending and already paid out, and earnings by Employee. Amounts are decimal strings in millionths of a US dollar. Requires the organization's Owner or Admin.",
+        description = "Read what an organization has earned from the Employees and add-ons it sells on Seren: totals earned, available to collect, pending and already paid out, and earnings by Employee. Amounts are decimal strings in millionths of a US dollar. Requires the organization's Owner or Admin. sale_record_earned_atomic is the organization's share of settled bank transfer payments for sale records, as hirer, as Owner or both, after take-backs, and is part of earned_atomic; sale_record_held_atomic is the part of it that cannot be collected until 5 days after its bank transfer arrived, and is not part of held_atomic.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn get_organization_earnings(
@@ -45661,6 +45661,63 @@ pub(crate) mod tests {
             .expect("the statement is read through the admin address");
         assert!(!result.is_error.unwrap_or(false));
         assert_eq!(template_catalog_result_json(result), response);
+        proxy.verify().await;
+    }
+
+    #[tokio::test]
+    async fn organization_earnings_tool_returns_sale_record_totals() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let organization_id = Uuid::new_v4();
+        let proxy = MockServer::start().await;
+        let response = serde_json::json!({"data": {
+            "identity": {
+                "verified": false,
+                "paid_out_lifetime_atomic": "0",
+                "threshold_atomic": "490000"
+            },
+            "templates": [],
+            "totals": {
+                "earned_atomic": "420000000",
+                "paid_out_usdc_atomic": "0",
+                "taken_as_credit_atomic": "0",
+                "pending_atomic": "0",
+                "available_atomic": "0",
+                "withdrawable_atomic": "0",
+                "promotional_earned_atomic": "0",
+                "promotional_available_atomic": "0",
+                "held_atomic": "0",
+                "sale_record_earned_atomic": "420000000",
+                "sale_record_held_atomic": "420000000"
+            }
+        }});
+        Mock::given(method("GET"))
+            .and(path(format!("/organizations/{organization_id}/earnings")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&response))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+
+        let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+        let result = server
+            .get_organization_earnings(
+                Parameters(OrganizationTemplatesParams { organization_id }),
+                Extensions::default(),
+            )
+            .await
+            .expect("earnings should be read");
+        assert!(!result.is_error.unwrap_or(false));
+        let returned = template_catalog_result_json(result);
+        assert_eq!(returned, response);
+        assert_eq!(
+            returned["data"]["totals"]["sale_record_earned_atomic"],
+            "420000000"
+        );
+        assert_eq!(
+            returned["data"]["totals"]["sale_record_held_atomic"],
+            "420000000"
+        );
         proxy.verify().await;
     }
 
