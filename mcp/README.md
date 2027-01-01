@@ -294,7 +294,7 @@ Use `create_seren_agent_template_deployment` to create a managed agent deploymen
 | Task | Tools |
 |------|-------|
 | State and weekly check-ins | `get_seren_agent_state`, `update_seren_agent_checkins` |
-| Read a hire's sale records (the managed agent records the seller's answer when you tell it) | `list_seren_agent_deployment_sales`, `get_seren_agent_deployment_sale` |
+| Read a hire's sale records and the replies the seller sent to a sale's order email, with the files kept from them (the managed agent records the seller's answer when you tell it) | `list_seren_agent_deployment_sales`, `get_seren_agent_deployment_sale`, `list_seren_agent_deployment_sale_replies` |
 | Work and owner ratings | `list_seren_agent_work_items`, `create_seren_agent_work_feedback` |
 | Review skill changes | `list_seren_agent_skill_proposals`, `approve_seren_agent_skill_proposal`, `reject_seren_agent_skill_proposal`, `undo_seren_agent_skill_proposal` |
 | Review publisher access requests | `list_seren_agent_publisher_access_requests`, `decide_seren_agent_publisher_access_request` |
