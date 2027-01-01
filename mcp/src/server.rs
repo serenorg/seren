@@ -3881,6 +3881,24 @@ pub struct ListSerenAgentTemplateRunsParams {
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct ListOrganizationSaleRecordPaymentsParams {
+    /// Organization whose sale record payments to list.
+    pub organization_id: Uuid,
+    /// Only payments of this hire, for an organization that is the hirer.
+    #[serde(default)]
+    pub deployment_id: Option<Uuid>,
+    /// Payments to return, from 1 to 100; 50 when left out.
+    #[serde(default)]
+    #[schemars(range(min = 1, max = 100))]
+    pub limit: Option<i64>,
+    /// Payments to skip, newest first.
+    #[serde(default)]
+    #[schemars(range(min = 0))]
+    pub offset: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ListOrganizationManagedAgentSalesParams {
     /// Organization that publishes the managed agents.
     pub organization_id: Uuid,
@@ -20348,7 +20366,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Read what an organization has earned from the Employees and add-ons it sells on Seren: totals earned, available to collect, pending and already paid out, and earnings by Employee. Amounts are decimal strings in millionths of a US dollar. Requires the organization's Owner or Admin.",
+        description = "Read what an organization has earned from the Employees and add-ons it sells on Seren: totals earned, available to collect, pending and already paid out, and earnings by Employee. Amounts are decimal strings in millionths of a US dollar. Requires the organization's Owner or Admin. sale_record_earned_atomic is the organization's share of settled bank transfer payments for sale records, as hirer, as Owner or both, after take-backs, and is part of earned_atomic; sale_record_held_atomic is the part of it that cannot be collected until 5 days after its bank transfer arrived, and is not part of held_atomic.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn get_organization_earnings(
@@ -20360,6 +20378,48 @@ API endpoint: {endpoint}",
         let response = self
             .api_client(&extensions)?
             .get_managed_agent_earnings(&params.organization_id)
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
+        description = "List an organization's own share of each bank transfer payment matched to a sale record, newest arrival first, with total, limit and offset. Each row carries one role (`hirer` or `owner`); an organization that is both the hirer and the Owner of a sale gets two rows. Each row shows sale_number, sale_record_id, the managed agent (template_id, template_slug, display_name), role, deployment_id (on `hirer` rows only; `owner` rows do not identify the hire or the hirer), share_atomic, taken_back_atomic, arrived_at, collectable_at (when the share can first be paid out or taken as credit) and state (`processing`, `on_hold`, `collectable` or `taken_back`). Amounts are decimal strings in millionths of a US dollar. Filter by deployment_id to get only `hirer` rows of that hire. Only the organization's Owner or Admin can read this.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn list_organization_sale_record_payments(
+        &self,
+        Parameters(params): Parameters<ListOrganizationSaleRecordPaymentsParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        if let Some(limit) = params.limit
+            && !(1..=100).contains(&limit)
+        {
+            return Err(McpError::invalid_params(
+                "limit must be between 1 and 100",
+                None,
+            ));
+        }
+        if params.offset.is_some_and(|offset| offset < 0) {
+            return Err(McpError::invalid_params(
+                "offset must not be negative",
+                None,
+            ));
+        }
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .list_managed_agent_earnings_sale_record_payments(
+                &params.organization_id,
+                params.deployment_id.as_ref(),
+                params.limit,
+                params.offset,
+            )
             .into_mcp_result()
             .await?
             .into_inner();
@@ -33720,6 +33780,7 @@ pub(crate) mod tests {
             ("update_owner_model_budget", false),
             ("get_owner_model_spend", true),
             ("get_organization_earnings", true),
+            ("list_organization_sale_record_payments", true),
             ("list_organization_analytics_products", true),
             ("get_organization_analytics_statement", true),
             ("get_organization_analytics_customers", true),
@@ -45659,6 +45720,135 @@ pub(crate) mod tests {
             )
             .await
             .expect("the statement is read through the admin address");
+        assert!(!result.is_error.unwrap_or(false));
+        assert_eq!(template_catalog_result_json(result), response);
+        proxy.verify().await;
+    }
+
+    #[tokio::test]
+    async fn organization_earnings_tool_returns_sale_record_totals() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let organization_id = Uuid::new_v4();
+        let proxy = MockServer::start().await;
+        let response = serde_json::json!({"data": {
+            "identity": {
+                "verified": false,
+                "paid_out_lifetime_atomic": "0",
+                "threshold_atomic": "490000"
+            },
+            "templates": [],
+            "totals": {
+                "earned_atomic": "420000000",
+                "paid_out_usdc_atomic": "0",
+                "taken_as_credit_atomic": "0",
+                "pending_atomic": "0",
+                "available_atomic": "0",
+                "withdrawable_atomic": "0",
+                "promotional_earned_atomic": "0",
+                "promotional_available_atomic": "0",
+                "held_atomic": "0",
+                "sale_record_earned_atomic": "420000000",
+                "sale_record_held_atomic": "420000000"
+            }
+        }});
+        Mock::given(method("GET"))
+            .and(path(format!("/organizations/{organization_id}/earnings")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&response))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+
+        let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+        let result = server
+            .get_organization_earnings(
+                Parameters(OrganizationTemplatesParams { organization_id }),
+                Extensions::default(),
+            )
+            .await
+            .expect("earnings should be read");
+        assert!(!result.is_error.unwrap_or(false));
+        let returned = template_catalog_result_json(result);
+        assert_eq!(returned, response);
+        assert_eq!(
+            returned["data"]["totals"]["sale_record_earned_atomic"],
+            "420000000"
+        );
+        assert_eq!(
+            returned["data"]["totals"]["sale_record_held_atomic"],
+            "420000000"
+        );
+        proxy.verify().await;
+    }
+
+    #[tokio::test]
+    async fn organization_sale_record_payments_tool_sends_filters_and_returns_rows() {
+        use wiremock::matchers::{method, path, query_param};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let organization_id = Uuid::new_v4();
+        let deployment_id = Uuid::new_v4();
+        let proxy = MockServer::start().await;
+        let response = serde_json::json!({"data": {
+            "payments": [{
+                "sale_number": "S-7F3K9Q2M",
+                "sale_record_id": Uuid::new_v4(),
+                "template_id": Uuid::new_v4(),
+                "template_slug": "example-employee",
+                "display_name": "Example Employee",
+                "role": "hirer",
+                "deployment_id": deployment_id,
+                "share_atomic": "420000000",
+                "taken_back_atomic": "0",
+                "arrived_at": "2026-12-30T10:00:00Z",
+                "collectable_at": "2027-01-04T10:00:00Z",
+                "state": "on_hold"
+            }],
+            "total": 1,
+            "limit": 20,
+            "offset": 0
+        }});
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/organizations/{organization_id}/earnings/sale-record-payments"
+            )))
+            .and(query_param("limit", "20"))
+            .and(query_param("offset", "0"))
+            .and(query_param("deployment_id", deployment_id.to_string()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&response))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+
+        let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+        for (limit, offset) in [(Some(0), None), (None, Some(-1))] {
+            let error = server
+                .list_organization_sale_record_payments(
+                    Parameters(ListOrganizationSaleRecordPaymentsParams {
+                        organization_id,
+                        deployment_id: None,
+                        limit,
+                        offset,
+                    }),
+                    Extensions::default(),
+                )
+                .await
+                .expect_err("an out-of-range page is refused before any request");
+            assert_eq!(error.code, rmcp::model::ErrorCode::INVALID_PARAMS);
+        }
+        let result = server
+            .list_organization_sale_record_payments(
+                Parameters(ListOrganizationSaleRecordPaymentsParams {
+                    organization_id,
+                    deployment_id: Some(deployment_id),
+                    limit: Some(20),
+                    offset: Some(0),
+                }),
+                Extensions::default(),
+            )
+            .await
+            .expect("payment filters should reach the API under their own names");
         assert!(!result.is_error.unwrap_or(false));
         assert_eq!(template_catalog_result_json(result), response);
         proxy.verify().await;
