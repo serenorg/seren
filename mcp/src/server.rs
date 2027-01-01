@@ -18477,7 +18477,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Create a managed agent deployment from a published template using an IANA timezone. A template whose catalog owner_connection is mail_and_files requires an existing oauth_connection_id and provider. For mail_read, omit both oauth_connection_id and provider to hire without a mail link, or supply both to link mail. For sign_in_only, omit both oauth_connection_id and provider. Read the template's owner_connection with get_seren_agent_template first. This creates paid infrastructure; obtain user approval first.",
+        description = "Create a managed agent deployment from a published template using an IANA timezone. A template whose catalog owner_connection is mail_and_files requires an existing oauth_connection_id and provider. For mail_read, omit both oauth_connection_id and provider to hire without a mail link, or supply both to link mail. For sign_in_only, omit both oauth_connection_id and provider. Read the template's owner_connection with get_seren_agent_template first. This creates paid infrastructure; obtain user approval first. An Owner or Admin may pass request.databases, up to three existing SerenDB databases of their own organization (project_id, branch_id, database and access, read_only or read_write), to let this hire query them; it works only for a managed agent whose scripts use seren-db. Get the Owner's explicit yes for each database and its access first.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -30132,6 +30132,71 @@ pub(crate) mod tests {
 
         assert!(result_contains(&started, "building"));
         assert!(result_contains(&stopped, "stopping"));
+    }
+
+    #[tokio::test]
+    async fn hire_request_carries_attached_databases_unchanged() {
+        use wiremock::matchers::{body_json, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let proxy = MockServer::start().await;
+        let project_id = Uuid::from_u128(0x5220_0001);
+        let branch_id = Uuid::from_u128(0x5220_0002);
+        let request_body = serde_json::json!({
+            "timezone": "America/Los_Angeles",
+            "databases": [{
+                "project_id": project_id,
+                "branch_id": branch_id,
+                "database": "orders",
+                "access": "read_write"
+            }]
+        });
+        Mock::given(method("POST"))
+            .and(path("/publishers/seren-agent/templates/paige/deployments"))
+            .and(body_json(request_body.clone()))
+            .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({
+                "data": {
+                    "deployment_id": Uuid::from_u128(0x5220_0003),
+                    "hire_id": Uuid::from_u128(0x5220_0004),
+                    "created": true,
+                    "bonus": {"status": "ineligible"},
+                    "run_kinds": [],
+                    "spend_limits": {
+                        "model_paid_by_owner": false,
+                        "per_task_atomic": 0,
+                        "per_day_atomic": 0,
+                        "day_timezone": "America/Los_Angeles",
+                        "defaults": {"per_task_atomic": 0, "per_day_atomic": 0},
+                        "run_kinds": []
+                    }
+                }
+            })))
+            .expect(1)
+            .mount(&proxy)
+            .await;
+
+        let server = SerenMcpServer::new("test-key", &proxy.uri()).unwrap();
+        server
+            .create_seren_agent_template_deployment(
+                Parameters(CreateSerenAgentTemplateDeploymentParams {
+                    template_slug: "paige".into(),
+                    request: serde_json::from_value(request_body).unwrap(),
+                }),
+                Extensions::default(),
+            )
+            .await
+            .expect("the hire with attached databases should succeed");
+        proxy.verify().await;
+
+        let tool = server
+            .tool_router
+            .list_all()
+            .into_iter()
+            .find(|tool| tool.name == "create_seren_agent_template_deployment")
+            .unwrap();
+        let description = tool.description.as_deref().unwrap();
+        assert!(description.contains("request.databases"), "{description}");
+        assert!(description.contains("explicit yes"), "{description}");
     }
 
     #[tokio::test]
