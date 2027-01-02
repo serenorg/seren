@@ -421,6 +421,9 @@ pub struct UpdateManagedAgentReleaseSourceRequest {
         deserialize_with = "deserialize_double_option"
     )]
     pub access_reference_template: Option<Option<String>>,
+    /// Managed agent sources only. Whether each managed agent this source adds gets the model sign-ins and everyone model grant of `access_reference_template`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_access_approved: Option<bool>,
 }
 
 /// Preserve a present null separately from an omitted field's default.
@@ -1485,6 +1488,8 @@ mod release_source_update_tests {
             json!({"access_reference_template": "analyst"}),
             json!({"new_templates_per_day": null}),
             json!({"access_reference_template": null}),
+            json!({"model_access_approved": true}),
+            json!({"model_access_approved": false}),
         ] {
             let request: UpdateManagedAgentReleaseSourceRequest =
                 serde_json::from_value(wire.clone()).unwrap();

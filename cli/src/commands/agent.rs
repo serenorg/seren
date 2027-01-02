@@ -6802,6 +6802,23 @@ pub async fn owner_model_grant_set(
     .await
 }
 
+/// Replace the grant for every Employer without its own.
+pub async fn owner_model_grant_everyone(
+    organization_id: Uuid,
+    slug: &str,
+    request: &seren::SetEveryoneOwnerModelGrant,
+    ctx: &CommandContext,
+) -> Result<()> {
+    let client = ctx.client().await?;
+    print_owner_model_response(
+        "Failed to set the owner model grant for every Employer",
+        client
+            .update_everyone_owner_model_grant(&organization_id, slug, request)
+            .await,
+    )
+    .await
+}
+
 /// Read the Owner organization's monthly budget for its own model credentials.
 pub async fn owner_model_budget_get(organization_id: Uuid, ctx: &CommandContext) -> Result<()> {
     let client = ctx.client().await?;
