@@ -30261,6 +30261,10 @@
                 "type": "string",
                 "description": "The slug of a managed agent this organization has released. Its hires become the source."
               },
+              "model_access_approved": {
+                "type": "boolean",
+                "description": "Give each managed agent this source adds the model sign-ins and everyone model grant of `access_reference_template`, and keep them in line at each re-release."
+              },
               "new_templates_per_day": {
                 "type": [
                   "integer",
@@ -36470,6 +36474,7 @@
               "proposes_only_templates",
               "profile_approved_templates",
               "source_added_template_count",
+              "model_access_approved",
               "created_at",
               "updated_at"
             ],
@@ -36570,6 +36575,10 @@
                   "null"
                 ],
                 "description": "The slug of the managed agent whose hires act as this source. Managed agent sources only."
+              },
+              "model_access_approved": {
+                "type": "boolean",
+                "description": "Whether a built-in Owner approved giving each managed agent this source adds the model sign-ins and everyone model grant of `access_reference_template`. Managed agent sources only."
               },
               "new_templates_per_day": {
                 "type": [
@@ -46020,6 +46029,7 @@
                 "proposes_only_templates",
                 "profile_approved_templates",
                 "source_added_template_count",
+                "model_access_approved",
                 "created_at",
                 "updated_at"
               ],
@@ -46120,6 +46130,10 @@
                     "null"
                   ],
                   "description": "The slug of the managed agent whose hires act as this source. Managed agent sources only."
+                },
+                "model_access_approved": {
+                  "type": "boolean",
+                  "description": "Whether a built-in Owner approved giving each managed agent this source adds the model sign-ins and everyone model grant of `access_reference_template`. Managed agent sources only."
                 },
                 "new_templates_per_day": {
                   "type": [
@@ -55270,6 +55284,7 @@
           "proposes_only_templates",
           "profile_approved_templates",
           "source_added_template_count",
+          "model_access_approved",
           "created_at",
           "updated_at"
         ],
@@ -55370,6 +55385,10 @@
               "null"
             ],
             "description": "The slug of the managed agent whose hires act as this source. Managed agent sources only."
+          },
+          "model_access_approved": {
+            "type": "boolean",
+            "description": "Whether a built-in Owner approved giving each managed agent this source adds the model sign-ins and everyone model grant of `access_reference_template`. Managed agent sources only."
           },
           "new_templates_per_day": {
             "type": [
@@ -72293,6 +72312,13 @@
               "string",
               "null"
             ]
+          },
+          "model_access_approved": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Managed agent sources only. Whether each managed agent this source adds gets the model sign-ins and everyone model grant of `access_reference_template`. `false` stops later copies and keeps what is already attached."
           },
           "new_templates_per_day": {
             "type": [

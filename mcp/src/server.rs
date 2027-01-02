@@ -3559,6 +3559,16 @@ pub struct UpdateOwnerModelGrantParams {
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct UpdateEveryoneOwnerModelGrantParams {
+    /// The Owner organization that publishes the Employee.
+    pub organization_id: Uuid,
+    /// The Employee template's slug.
+    pub slug: String,
+    pub request: seren::SetEveryoneOwnerModelGrant,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SerenAgentAddonsParams {
     /// Organization that publishes the add-ons.
     pub organization_id: Uuid,
@@ -3716,6 +3726,9 @@ pub struct ApproveSerenAgentManagedAgentReleaseSourceParams {
     /// A slug on `templates` that this organization has already released. Required with `new_templates_per_day`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub access_reference_template: Option<String>,
+    /// Give each Employee this source adds the model sign-ins and everyone model grant of `access_reference_template`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_access_approved: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -20304,6 +20317,34 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
+        description = "Allow or stop every Employer without its own grant running an Employee on the Owner's own model keys or ChatGPT sign-in, after user authorization. The request replaces that grant: active turns it on or off; per_day_atomic and per_month_atomic cap the Owner-funded spend of each Employer in USD atomic units (1,000,000 = $1), omitted or null for unlimited, zero for none. Requires the publishing organization's Owner.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn update_everyone_owner_model_grant(
+        &self,
+        Parameters(params): Parameters<UpdateEveryoneOwnerModelGrantParams>,
+        extensions: Extensions,
+    ) -> Result<CallToolResult, McpError> {
+        ensure_writes_allowed(&extensions)?;
+        ensure_managed_agent_owner_credential(&extensions)?;
+        let response = self
+            .api_client(&extensions)?
+            .update_everyone_owner_model_grant(
+                &params.organization_id,
+                &params.slug,
+                &params.request,
+            )
+            .into_mcp_result()
+            .await?
+            .into_inner();
+        Ok(CallToolResult::success(vec![json_content(&response)?]))
+    }
+
+    #[tool(
         description = "Read the Owner organization's monthly budget for model spend on its own keys or ChatGPT sign-in, in USD atomic units (1,000,000 = $1; null is unlimited), and the time zone its daily caps use. Requires the Owner.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -21213,7 +21254,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Approve one of an organization's managed agents as a release source, so that its hires may release the named templates, after explicit Owner confirmation. Requires a signed-in user session of a built-in Owner; API keys are refused. Optional settings: first_release_approved_templates, profile_approved_templates, new_templates_per_day with access_reference_template. Get the Owner's explicit yes before setting any of them: they let the managed agent publish, change or create Employees without a person.",
+        description = "Approve one of an organization's managed agents as a release source, so that its hires may release the named templates, after explicit Owner confirmation. Requires a signed-in user session of a built-in Owner; API keys are refused. Optional settings: first_release_approved_templates, profile_approved_templates, new_templates_per_day with access_reference_template, and model_access_approved. Get the Owner's explicit yes before setting any of them: they let the managed agent publish, change or create Employees without a person, and model_access_approved runs the Employees it creates on the Owner's own model sign-ins.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -21237,6 +21278,7 @@ API endpoint: {endpoint}",
             profile_approved_templates: params.profile_approved_templates,
             new_templates_per_day: params.new_templates_per_day,
             access_reference_template: params.access_reference_template,
+            model_access_approved: params.model_access_approved,
         };
         let response = api_client
             .create_managed_agent_release_source(&params.organization_id, &request)
@@ -21247,7 +21289,7 @@ API endpoint: {endpoint}",
     }
 
     #[tool(
-        description = "Update an approved release source's label, branch, environment or allowed Employee template slugs. Omitted fields keep their current values; pass environment: null to remove an environment requirement. Requires a signed-in user session of a built-in Owner or Admin; API keys cannot manage release sources. The request fields profile_approved_templates, new_templates_per_day and access_reference_template apply to managed agent sources only; new_templates_per_day: null removes the allowance and the reference, and access_reference_template: null clears the reference.",
+        description = "Update an approved release source's label, branch, environment or allowed Employee template slugs. Omitted fields keep their current values; pass environment: null to remove an environment requirement. Requires a signed-in user session of a built-in Owner or Admin; API keys cannot manage release sources. The request fields profile_approved_templates, new_templates_per_day, access_reference_template and model_access_approved apply to managed agent sources only; new_templates_per_day: null removes the allowance and the reference, and access_reference_template: null clears the reference. model_access_approved: true gives each Employee the source creates the reference Employee's model sign-ins and everyone grant, and needs a built-in Owner's explicit yes.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -32201,6 +32243,7 @@ pub(crate) mod tests {
             "proposes_only_templates": [],
             "first_release_approved_templates": [],
             "profile_approved_templates": [],
+            "model_access_approved": true,
             "new_templates_per_day": 25,
             "access_reference_template": "analyst",
             "source_added_template_count": 0,
@@ -32219,7 +32262,8 @@ pub(crate) mod tests {
                 "managed_agent": "builder",
                 "templates": ["analyst"],
                 "new_templates_per_day": 25,
-                "access_reference_template": "analyst"
+                "access_reference_template": "analyst",
+                "model_access_approved": true
             })))
             .respond_with(
                 ResponseTemplate::new(200)
@@ -32256,6 +32300,7 @@ pub(crate) mod tests {
             profile_approved_templates: vec![],
             new_templates_per_day: Some(25),
             access_reference_template: Some("analyst".into()),
+            model_access_approved: Some(true),
         };
 
         let approved = template_catalog_result_json(
@@ -32303,6 +32348,7 @@ pub(crate) mod tests {
             "proposes_only_templates": [],
             "first_release_approved_templates": [],
             "profile_approved_templates": [],
+            "model_access_approved": false,
             "source_added_template_count": 0,
             "ci_product": "github_actions",
             "issuer": "https://token.actions.githubusercontent.com",
@@ -33864,6 +33910,7 @@ pub(crate) mod tests {
             ("detach_seren_agent_template_model_credentials", false),
             ("list_owner_model_grants", true),
             ("update_owner_model_grant", false),
+            ("update_everyone_owner_model_grant", false),
             ("get_owner_model_budget", true),
             ("update_owner_model_budget", false),
             ("get_owner_model_spend", true),

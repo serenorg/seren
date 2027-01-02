@@ -323,6 +323,10 @@ pub enum ReleaseSourceAction {
         /// Replace the Employee template slugs this source may release (repeat for multiple)
         #[arg(long = "template", value_name = "SLUG")]
         templates: Vec<String>,
+        /// Give each Employee a managed agent source adds its reference Employee's model sign-ins
+        /// and everyone grant (true), or stop doing so (false)
+        #[arg(long)]
+        model_access: Option<bool>,
     },
     /// Revoke an approved release source; requires browser login
     Revoke { release_source_id: Uuid },
@@ -992,6 +996,7 @@ fn edit_release_source_request(
     environment: Option<String>,
     clear_environment: bool,
     templates: Vec<String>,
+    model_access: Option<bool>,
 ) -> Result<seren::UpdateManagedAgentReleaseSourceRequest> {
     if clear_environment && environment.is_some() {
         anyhow::bail!("--clear-environment cannot be combined with --environment.");
@@ -1002,9 +1007,14 @@ fn edit_release_source_request(
         environment.map(Some)
     };
     let templates = (!templates.is_empty()).then_some(templates);
-    if label.is_none() && branch.is_none() && environment.is_none() && templates.is_none() {
+    if label.is_none()
+        && branch.is_none()
+        && environment.is_none()
+        && templates.is_none()
+        && model_access.is_none()
+    {
         anyhow::bail!(
-            "Specify at least one of --label, --branch, --environment, --clear-environment, or --template."
+            "Specify at least one of --label, --branch, --environment, --clear-environment, --template, or --model-access."
         );
     }
     Ok(seren::UpdateManagedAgentReleaseSourceRequest {
@@ -1012,6 +1022,7 @@ fn edit_release_source_request(
         branch,
         environment,
         templates,
+        model_access_approved: model_access,
         ..Default::default()
     })
 }
@@ -2584,6 +2595,7 @@ pub async fn execute(action: ManagedAction, ctx: &CommandContext) -> Result<()> 
                 environment,
                 clear_environment,
                 templates,
+                model_access,
             } => {
                 let request = edit_release_source_request(
                     label,
@@ -2591,6 +2603,7 @@ pub async fn execute(action: ManagedAction, ctx: &CommandContext) -> Result<()> 
                     environment,
                     clear_environment,
                     templates,
+                    model_access,
                 )?;
                 ctx.require_user_session("Editing a release source").await?;
                 respond!(client.update_managed_agent_release_source(
@@ -3449,6 +3462,25 @@ mod tests {
             ])
             .is_err()
         );
+        assert_eq!(
+            serde_json::to_value(
+                edit_release_source_request(None, None, None, false, vec![], Some(true)).unwrap()
+            )
+            .unwrap(),
+            json!({"model_access_approved": true})
+        );
+        assert!(
+            ManagedCli::try_parse_from([
+                "agent",
+                "managed-release-sources",
+                &org_str,
+                "edit",
+                &source_str,
+                "--model-access",
+                "true",
+            ])
+            .is_ok()
+        );
         assert!(
             ManagedCli::try_parse_from([
                 "agent",
@@ -3509,6 +3541,7 @@ mod tests {
                     environment: None,
                     clear_environment: false,
                     templates: vec![],
+                    model_access: None,
                 },
             },
             ManagedAction::ManagedReleaseSources {
@@ -3543,6 +3576,7 @@ mod tests {
                         environment: None,
                         clear_environment: false,
                         templates: vec![],
+                        model_access: None,
                     },
                 },
                 &session_ctx,
@@ -3576,6 +3610,7 @@ mod tests {
             "proposes_only_templates": [],
             "first_release_approved_templates": [],
             "profile_approved_templates": [],
+            "model_access_approved": false,
             "source_added_template_count": 0,
             "ci_product": "github_actions",
             "issuer": "https://token.actions.githubusercontent.com",
@@ -3596,6 +3631,7 @@ mod tests {
             "proposes_only_templates": [],
             "first_release_approved_templates": [],
             "profile_approved_templates": [],
+            "model_access_approved": false,
             "source_added_template_count": 0,
             "key_prefix": "serenrk_0123",
             "expires_at": expires_at,
@@ -3967,6 +4003,7 @@ mod tests {
                     environment: None,
                     clear_environment: true,
                     templates: vec![],
+                    model_access: None,
                 },
             },
             &session_ctx,

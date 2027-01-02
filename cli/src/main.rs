@@ -1865,6 +1865,22 @@ enum AgentAction {
         #[arg(long)]
         per_month_atomic: Option<i64>,
     },
+    /// Allow or stop every Employer without its own grant running an Employee on the Owner's own keys or ChatGPT sign-in
+    OwnerModelGrantEveryone {
+        /// Owner organization ID (UUID) that publishes the Employee
+        organization_id: Uuid,
+        /// Employee template slug
+        slug: String,
+        /// Turn the grant on (true) or off (false)
+        #[arg(long, action = clap::ArgAction::Set)]
+        active: bool,
+        /// Daily cap for each Employer in USD atomic units (1,000,000 = $1); omit for unlimited, 0 for none
+        #[arg(long)]
+        per_day_atomic: Option<i64>,
+        /// Monthly cap for each Employer in USD atomic units (1,000,000 = $1); omit for unlimited, 0 for none
+        #[arg(long)]
+        per_month_atomic: Option<i64>,
+    },
     /// Read the Owner organization's monthly budget for model spend on its own keys
     OwnerModelBudgetGet {
         /// Owner organization ID (UUID)
@@ -8797,6 +8813,25 @@ async fn main() -> anyhow::Result<()> {
                     &slug,
                     employer_organization_id,
                     &seren::SetOwnerModelGrant {
+                        active,
+                        per_day_atomic,
+                        per_month_atomic,
+                    },
+                    &ctx,
+                )
+                .await?
+            }
+            AgentAction::OwnerModelGrantEveryone {
+                organization_id,
+                slug,
+                active,
+                per_day_atomic,
+                per_month_atomic,
+            } => {
+                commands::agent::owner_model_grant_everyone(
+                    organization_id,
+                    &slug,
+                    &seren::SetEveryoneOwnerModelGrant {
                         active,
                         per_day_atomic,
                         per_month_atomic,

@@ -469,6 +469,7 @@ seren agent managed-release-sources <organization-id> list
 seren agent managed-release-sources <organization-id> approve --product github-actions --repository owner/repo --branch main --label "Main CI" --template <template-slug>
 seren agent managed-release-sources <organization-id> create-key --label "Fallback CI key" --days 14 --template <template-slug>
 seren agent managed-release-sources <organization-id> edit <release-source-id> --branch release --clear-environment --template <template-slug>
+seren agent managed-release-sources <organization-id> edit <release-source-id> --model-access true
 seren agent managed-release-sources <organization-id> revoke <release-source-id>
 seren agent managed-held-releases <organization-id> list
 seren agent managed-held-releases <organization-id> approve <held-release-id> --fingerprint <changes-fingerprint>
@@ -604,6 +605,9 @@ seren agent template-model-set <organization-id> <slug> --model-id <model-id> \
 seren agent owner-model-grants <organization-id> <slug>
 seren agent owner-model-grant-set <organization-id> <slug> <employer-organization-id> \
   --active true --per-day-atomic 5000000 --per-month-atomic 50000000
+
+# Let every Employer without its own grant use the Owner's keys or ChatGPT sign-in
+seren agent owner-model-grant-everyone <organization-id> <slug> --active true
 seren agent owner-model-budget-get <organization-id>
 seren agent owner-model-budget-set <organization-id> --day-timezone America/Los_Angeles \
   --per-month-atomic 200000000
